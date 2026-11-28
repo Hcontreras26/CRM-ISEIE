@@ -562,7 +562,7 @@ if (process.env.NODE_ENV !== 'test') {
         logger.error({ err }, 'Meta Ads sync scheduler fallo al arrancar');
       }
     }
-    // Renovación diaria de tokens de Meta e Instagram (#471). Apagada sin META_TOKENS_RENOVACION_ACTIVA=1.
+    // Renovación diaria de tokens de Meta e Instagram (#471). Se enciende en Meta Ads › Configuración › App de Meta (#842, gemela de CRM#1209).
     try {
       startMetaTokensScheduler();
     } catch (err) {

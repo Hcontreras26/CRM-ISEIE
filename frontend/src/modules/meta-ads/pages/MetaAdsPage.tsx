@@ -6,10 +6,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { metaApi, MetaAccount, MetaCampaign, MetaDashboard, MetaRoiRow, MetaAdSet, MetaAd } from '../api/metaAds.api';
 import { toast } from '@/shared/hooks/useToast';
 import { tieneRol } from '@/shared/lib/roles';
+import usePermission from '@/shared/hooks/usePermission';
 
 const ConnectWizard = lazy(() => import('../components/ConnectWizard'));
 const AssociateProductsDialog = lazy(() => import('../components/AssociateProductsDialog'));
 const MetaSettingsPanel = lazy(() => import('../components/MetaSettingsPanel'));
+const MetaAppCard = lazy(() => import('../components/MetaAppCard'));
 const MetaManual = lazy(() => import('../components/MetaManual'));
 
 function fmtMoney(n: number, currency = 'EUR') {
@@ -44,6 +46,9 @@ export default function MetaAdsPage() {
   // CONSULTA: conectar, sincronizar, configurar y asociar son de administración
   // (el servidor también se lo niega).
   const soloVer = !tieneRol(user, 'admin', 'superadmin', 'soporte');
+  // La app de Meta es de todo el CRM (#842, gemela de CRM#1209): solo quien tiene además `meta_ads.app`.
+  const { can } = usePermission();
+  const veLaApp = !soloVer && can('meta_ads.app');
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   // ID de la cuenta filtrada en la UI. null = "Todas" (agrega cross-cuentas, default).
   const [filterAccountId, setFilterAccountId] = useState<number | null>(null);
@@ -173,6 +178,11 @@ export default function MetaAdsPage() {
             onConnected={() => { setShowAddAccount(false); loadAccounts(); }}
           />
         </Suspense>
+        {veLaApp && (
+          <Suspense fallback={null}>
+            <MetaAppCard />
+          </Suspense>
+        )}
       </div>
     );
   }
@@ -381,8 +391,9 @@ export default function MetaAdsPage() {
         )}
 
         {tab === 'config' && !soloVer && (
-          <div className="p-4">
+          <div className="p-4 space-y-4">
             <Suspense fallback={<div className="h-40 bg-muted/40 rounded animate-pulse" />}>
+              {veLaApp && <MetaAppCard />}
               <MetaSettingsPanel
                 projectId={projectId}
                 account={account}
