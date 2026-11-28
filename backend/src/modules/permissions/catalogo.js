@@ -279,7 +279,13 @@ export const SECCIONES = [
           // campus, con el token del campus, aunque no tenga cuenta enlazada. Solo lee;
           // corregir y responder siguen siendo de la profesora del curso.
           a('campus_administracion', 'Mi campus de administración', 'Ver en «Mi campus» todos los cursos del Moodle de sus campus: consultas por responder, entregas por corregir y alumnos con su % hecho. Solo lectura; se abre en Moodle.', ADMIN),
+          // Supervisor de tutores (la dirección, 26/11/2026, para ISEIE): un tutor que ve lo que hacen
+          // los demás tutores de sus campus. Solo lee. De serie, nadie (el superadmin, siempre):
+          // se le da a la persona como excepción o con un rol a medida (tutor.supervision.js).
+          a('supervisar', 'Supervisar tutores', 'Ver, sin tocar nada, a los tutores de sus campus: su «Mi campus» (consultas, entregas por corregir, mensajes y carga), lo que redactan en Moodle y sus tareas de tutora.', NADIE),
           a('gestionar', 'Gestionar colaboraciones', 'Dar de alta tutores, asignarles cursos, calcular sus comisiones y ver las fichas de los de sus campus.', ADMIN),
+          // «Avisar al tutor» desde Comisiones (CRM-ISEIE#188, gemela de CRM#165). Como en el 360.
+          a('avisar', 'Avisar de comisiones', 'Ver el aviso de comisiones y mandarlo al tutor.', TODOS),
           a('liquidar', 'Liquidar comisiones', 'Pagar o revertir las comisiones de un tutor (mueve dinero).', ADMIN, { requiere: ['tutores.gestionar'] }),
           a('ajustes', 'Ajustes de comisiones', 'Cambiar los porcentajes y reglas de las comisiones.', ADMIN, { requiere: ['tutores.gestionar'] }),
           a('contrasena', 'Contraseña de un tutor', 'Ponerle contraseña nueva a un tutor de sus campus.', ADMIN, { requiere: ['tutores.gestionar'] }),
@@ -628,6 +634,17 @@ export const SECCIONES = [
         ],
       },
       {
+        // La Bandeja de correos (CRM-ISEIE#701, gemela de CRM#146 y CRM#1032): lo que
+        // llega a los buzones conectados. Solo leer: el envío sigue por Brevo.
+        clave: 'correos', nombre: 'Correos', acciones: [
+          a('view', 'Ver correos', 'Los correos que llegan a los buzones (los de sus campus).', yPM(ADMIN_SOPORTE)),
+          a('sincronizar', 'Traer correos', 'Leer ahora los buzones, sin esperar a la siguiente vuelta.', ADMIN_SOPORTE),
+          // Diego (CRM#1058): de serie para admin y soporte, cada uno en sus campus.
+          // Las credenciales se guardan cifradas y no se ven nunca, ni con este permiso.
+          a('buzones', 'Conectar buzones', 'Conectar, probar, cambiar y quitar los buzones de correo que lee la Bandeja. Un admin, los de sus campus.', ADMIN_SOPORTE),
+        ],
+      },
+      {
         clave: 'status', nombre: 'Estado del sistema', acciones: [
           a('view', 'Ver el estado', 'Errores, piezas y correos del sistema.', yPM(ADMIN_SOPORTE)),
           a('edit', 'Apuntar incidencias', 'Abrir y cerrar incidencias y cambiar el estado de cada pieza.', ADMIN_SOPORTE),
@@ -715,7 +732,11 @@ export const SECCIONES = [
       },
       {
         clave: 'cuenta', nombre: 'Su cuenta', acciones: [
-          a('cambiar_correo', 'Cambiar su correo', 'Cambiar el correo con el que entra (el de su factura).', ['tutor'], { propia: true }),
+          // Hasta el #197, solo el tutor y sin código (#246). Diego, 06/11 (en
+          // CRM#688, gemela CRM#211): TODOS los roles, también project manager y
+          // colaborador. La líder de equipo lo hereda de la gestora. A un tutor no
+          // le sale el código mientras siga el freno (cambio-de-correo.js).
+          a('cambiar_correo', 'Cambiar su correo', 'Cambiar el correo con el que entra, con un código que le llega a la dirección nueva.', ['admin', 'gestor', 'soporte', 'tutor', 'project_manager', 'colaborador', 'tutor_redactor'], { propia: true }),
         ],
       },
     ],

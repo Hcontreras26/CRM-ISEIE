@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { verifyToken } from '../../shared/middleware/auth.js';
 import { puede } from '../../shared/middleware/permissions.js';
-import { pluginMoodleActivo } from '../../shared/config/soloEnPruebas.js';
+import { pluginMoodleActivo, redactorasMoodleActivo } from '../../shared/config/soloEnPruebas.js';
 import * as ctrl from './tutor.controller.js';
 
 const router = Router();
@@ -32,6 +32,9 @@ router.get('/comisiones', puede('tutores.mis_cursos', 'tutores.gestionar'), ctrl
 router.post('/comisiones/liquidar', puede('tutores.liquidar'), ctrl.liquidar);
 router.patch('/comisiones/:id/estado', puede('tutores.gestionar'), ctrl.cambiarEstadoComision);
 router.post('/comisiones/:id/revertir', puede('tutores.liquidar'), ctrl.revertirComision);
+// «Avisar al tutor» (CRM-ISEIE#188, gemela de CRM#165): la vista previa y el envío.
+router.get('/comisiones/aviso', puede('tutores.avisar'), ctrl.previoDelAviso);
+router.post('/comisiones/avisar', puede('tutores.avisar'), ctrl.avisarTutor);
 router.get('/formaciones-sin-tutor', puede('tutores.gestionar'), ctrl.formacionesSinTutor);
 router.get('/pagos-sin-formacion', puede('tutores.gestionar'), ctrl.pagosSinFormacion);
 router.put('/formaciones/:productId/busqueda', puede('tutores.gestionar'), ctrl.marcarBusqueda);
@@ -49,6 +52,11 @@ router.get('/mi-campus', puede(...MIS_CURSOS), ctrl.miCampus);
 // «Mi campus» de administración (gemela de CRM, 25/11): todo el campus con el token del campus, solo lectura.
 router.get('/mi-campus/administracion', puede('tutores.campus_administracion'), ctrl.campusAdministracion);
 router.get('/mi-campus/administracion/cursos/:projectId/:cursoId', puede('tutores.campus_administracion'), ctrl.cursoAdministracion);
+// La redactora ve lo suyo (CRM#1026): su cuenta y su rol en los cursos que redacta, con el
+// id del token (sin `:id`: no puede pedir el de otra). Antes que `/:id/...`. Aún sin aprobar.
+if (redactorasMoodleActivo()) {
+  router.get('/mi-campus/redaccion-moodle', puede('tutores.mis_cursos'), ctrl.miRedaccionMoodle);
+}
 // Corregir desde el CRM (#408, gemela de CRM#681): la tarea con sus entregas, un archivo entregado y la nota.
 router.get('/mi-campus/tareas/:projectId/:cursoId/:tareaId/archivo', puede(...MIS_CURSOS), ctrl.archivoEntregado);
 router.get('/mi-campus/tareas/:projectId/:cursoId/:tareaId', puede(...MIS_CURSOS), ctrl.verTarea);
@@ -62,6 +70,17 @@ if (pluginMoodleActivo()) {
   router.post('/mi-campus/tareas/:projectId/:cursoId/:tareaId/calificar', puede(...MIS_CURSOS), ctrl.calificar);
 }
 router.get('/curso/:productId/brochure', puede('tutores.mis_cursos', 'tutores.gestionar'), ctrl.brochureDelCurso);
+
+// Supervisión de tutores (la dirección, 26/11/2026): los tutores de sus campus, su «Mi campus», lo
+// que redactan en Moodle y sus tareas. SOLO LEE: aquí no hay ninguna ruta que escriba. Antes
+// que `/:id`, o «supervision» se leería como un id.
+router.get('/supervision', puede('tutores.supervisar'), ctrl.supervisionLista);
+router.get('/supervision/:id/mi-campus', puede('tutores.supervisar'), ctrl.supervisionMiCampus);
+router.get('/supervision/:id/tareas', puede('tutores.supervisar'), ctrl.supervisionTareas);
+// Lo que redacta en Moodle (CRM#1026): con la misma condición que la ficha, aún sin aprobar.
+if (redactorasMoodleActivo()) {
+  router.get('/supervision/:id/redaccion-moodle', puede('tutores.supervisar'), ctrl.supervisionRedaccion);
+}
 
 // El buscador (Ctrl K, #591). Antes que `/:id`, o «buscar» se leería como un id.
 router.get('/buscar', puede('tutores.gestionar'), ctrl.buscar);
@@ -87,6 +106,11 @@ router.post('/:id/campus/:projectId/desvincular', puede('tutores.gestionar'), ct
 // Su correo del CRM no es el de Moodle: buscar su cuenta y vincularla a mano.
 router.get('/:id/campus/:projectId/buscar-cuenta', puede('tutores.gestionar'), ctrl.buscarCuentaMoodle);
 router.post('/:id/campus/:projectId/vincular', puede('tutores.gestionar'), ctrl.vincularCuentaMoodle);
+// La redactora en Moodle (CRM#1026): su cuenta y su rol en los cursos que redacta. Solo LEE,
+// pero aún sin aprobar: en producción, 404 salvo REDACTORAS_MOODLE_EN_PRODUCCION=1.
+if (redactorasMoodleActivo()) {
+  router.get('/:id/redaccion-moodle', puede('tutores.gestionar'), ctrl.redaccionMoodle);
+}
 router.post('/:id/empresas', puede('tutores.gestionar'), ctrl.asignarEmpresa);
 router.delete('/:id/empresas/:issuerId', puede('tutores.gestionar'), ctrl.quitarEmpresa);
 router.patch('/:id/disponible', puede('tutores.gestionar'), ctrl.cambiarDisponible);
