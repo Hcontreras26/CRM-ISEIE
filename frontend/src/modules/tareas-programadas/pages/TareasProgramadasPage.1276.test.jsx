@@ -1,5 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+
+// En ISEIE no hay limpieza global entre pruebas: cada fichero la pide.
+afterEach(cleanup);
 
 /**
  * #1276 · Configuración › Módulos y tareas programadas: cada tarea con su
