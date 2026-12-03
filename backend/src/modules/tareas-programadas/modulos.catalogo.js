@@ -26,20 +26,20 @@ import { compraDirectaActiva } from '../stripe-payments/compra-directa.service.j
  *
  * Tipos:
  *   · 'pruebas': lo que aún no está aprobado para producción (soloEnPruebas.js).
- *     Encendido en local y en /testeo; en producción, apagado hasta aprobarlo.
+ *     Encendido en local y en /staging; en producción, apagado hasta aprobarlo.
  *   · 'interruptor': los `*_ACTIVO`. Con su valor de siempre (`deSerie`).
  *
  * En PRODUCCIÓN un 'pruebas' solo se APAGA desde aquí (CRM#1299, revisión de
  * Diego): se enciende desplegando su `=1`, cuando Diego lo aprueba.
  *
  * `pantallasAlCompilar`: sus pantallas las decide el frontal AL COMPILAR
- * (SOLO_EN_PRUEBAS) hasta la #1278. Encenderlo aquí no las hace aparecer, y
+ * (SOLO_EN_PRUEBAS) hasta la CRM#1278. Encenderlo aquí no las hace aparecer, y
  * apagarlo deja sus pantallas pidiendo a una API que contesta «no encontrado».
  * La pantalla lo avisa.
  *
  * No entran los que ya tienen su tarea (#1202 factura automática y su auditoría, #1203
  * correos de administración, #1205 cobros, #1207 Moodle, #1223 GA4 y Search
- * Console, #1209 app de Meta) ni los VITE_* del frontal (#1278).
+ * Console, #1209 app de Meta) ni los VITE_* del frontal (CRM#1278).
  */
 
 export const GRUPOS = {

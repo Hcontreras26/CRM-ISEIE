@@ -23,7 +23,7 @@ const ORIGEN: Record<OrigenModulo, string> = {
 function deDonde(m: Modulo): string {
   if (m.origen === 'pantalla') return `Puesto aquí${m.cambiado_por ? ` por ${m.cambiado_por}` : ''}.`;
   if (m.origen === 'servidor') return `Fijado en el servidor: ${m.variable} en el .env.`;
-  if (m.origen === 'pruebas') return 'Encendido porque este es un servidor de pruebas (local o /testeo). En producción, apagado hasta aprobarlo.';
+  if (m.origen === 'pruebas') return 'Encendido porque este es un servidor de pruebas (local o /staging). En producción, apagado hasta aprobarlo.';
   if (m.tipo === 'pruebas') return 'Apagado en producción hasta aprobarlo.';
   return m.de_serie ? 'Encendido de serie: nadie lo ha apagado.' : 'Apagado de serie: nadie lo ha encendido.';
 }
@@ -93,7 +93,7 @@ export default function ModulosSeccion({ modulos, grupos, puedeCambiar, onCambio
                       )}
                       {m.pantallas_al_compilar && (
                         <p className="text-[11px] text-warning-soft-foreground mt-0.5 inline-flex items-center gap-1" data-testid={`al-compilar-${m.clave}`}>
-                          <WarningCircle size={12} weight="fill" /> Sus pantallas las decide el frontal al compilar (hasta la #1278): encenderlo aquí no las hace aparecer, y apagarlo las deja en «no encontrado».
+                          <WarningCircle size={12} weight="fill" /> Sus pantallas las decide el frontal al compilar (hasta la CRM#1278): encenderlo aquí no las hace aparecer, y apagarlo las deja en «no encontrado».
                         </p>
                       )}
                     </div>

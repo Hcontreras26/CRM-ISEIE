@@ -23,7 +23,7 @@ export interface TareaProgramada {
 
 /**
  * De dónde sale el encendido de un módulo: puesto en la pantalla, su variable
- * del `.env`, encendido por ser un servidor de pruebas (local o /testeo) o el
+ * del `.env`, encendido por ser un servidor de pruebas (local o /staging) o el
  * de siempre.
  */
 export type OrigenModulo = 'pantalla' | 'servidor' | 'pruebas' | 'serie';
@@ -43,7 +43,7 @@ export interface Modulo {
   requiere: { clave: string; titulo: string } | null;
   /** En producción, sin su `=1` en el servidor: desde aquí solo se apaga (CRM#1299). */
   solo_apagar?: boolean;
-  /** Sus pantallas las decide el frontal al compilar, hasta la #1278. */
+  /** Sus pantallas las decide el frontal al compilar, hasta la CRM#1278. */
   pantallas_al_compilar?: boolean;
   cambiado_por: string | null;
   cambiado_at: string | null;

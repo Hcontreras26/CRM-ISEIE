@@ -138,7 +138,7 @@ describe('revisión de Diego en la #1299', () => {
       modulo(),
     ] } });
     render(<TareasProgramadasPage />);
-    expect((await screen.findByTestId('al-compilar-TAREAS_EN_PRODUCCION')).textContent).toMatch(/#1278/);
+    expect((await screen.findByTestId('al-compilar-TAREAS_EN_PRODUCCION')).textContent).toMatch(/CRM#1278/);
     expect(screen.queryByTestId('al-compilar-MONITASK_ACTIVO')).toBeNull();
   });
 });
