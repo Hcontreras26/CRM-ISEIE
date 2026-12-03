@@ -73,6 +73,8 @@ import installationModule from './modules/installation/index.js';
 import credentialsModule from './modules/credentials/index.js';
 import dossiersModule from './modules/dossiers/index.js';
 import reportsModule from './modules/reports/index.js';
+// Configuración › Módulos y tareas programadas (gemela de CRM#1276): solo super admin.
+import tareasProgramadasModule from './modules/tareas-programadas/index.js';
 import clientErrorsModule from './modules/client-errors/index.js';
 import copiaDiariaModule from './modules/copia-diaria/index.js';
 import informeMensualModule from './modules/informe-mensual/index.js';
@@ -155,6 +157,7 @@ import { startMoodleAvisosScheduler } from './jobs/moodleAvisosScheduler.js';
 import { startMcpVigilanciaScheduler } from './jobs/mcpVigilanciaScheduler.js';
 // Tablero de tareas del equipo (#210, paridad con MultiCRM): solo en pruebas.
 import tasksModule from './modules/tasks/index.js';
+import { refrescar as refrescarTareas, iniciarAjustes as iniciarAjustesTareas } from './jobs/tareas.ajustes.js';
 import { startTasksDailySummaryScheduler } from './jobs/tasksDailySummaryJob.js';
 import { startTareasResumenScheduler } from './jobs/tareasResumenJob.js';
 // Lo que aún no está aprobado para producción: el tablero (#210), las facturas de colaboradores (#202),
@@ -446,6 +449,8 @@ const MODULES = [
   ...(tareasActivas() ? [tasksModule] : []),
   // Links de pago (#407): solo en pruebas también en el servidor, hasta que Diego lo apruebe.
   ...(linksPagoActivos() ? [linksPagoModule] : []),
+  // Configuración › Módulos y tareas programadas (gemela de CRM#1276): solo super admin.
+  tareasProgramadasModule,
 ];
 if (!linksPagoActivos()) logger.info('Modulo SKIP (solo en pruebas): /api/links-pago');
 if (!tareasActivas()) logger.info('Modulo SKIP (solo en pruebas): /api/tasks');
@@ -539,8 +544,12 @@ process.on('uncaughtException', (err) => {
 });
 
 if (process.env.NODE_ENV !== 'test') {
-  app.listen(PORT, () => {
+  app.listen(PORT, async () => {
     logger.info(`CRM-ISEIE API corriendo en puerto ${PORT}`);
+    // Gemela de CRM#1276: lo puesto en «Módulos y tareas programadas», antes de la primera
+    // vuelta de ninguna tarea (si no, una apagada en la pantalla daría una vuelta al arrancar).
+    await refrescarTareas();
+    iniciarAjustesTareas();
     if (process.env.EMAIL_SEQ_DISABLED !== '1') {
       try {
         startEmailSequenceScheduler();
