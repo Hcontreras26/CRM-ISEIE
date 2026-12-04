@@ -25,6 +25,7 @@ import { toast } from '@/shared/hooks/useToast';
 import type { Client } from '@/shared/types';
 import ClientsFiltersBar from '../components/ClientsFiltersBar';
 import { useSuspensionesMoodleEncendidas } from '@/shared/lib/suspensionesMoodle';
+import { diasHasta } from '@/shared/lib/fechas';
 
 const SoftDeleteDialog = lazy(() => import('@/modules/leads/components/SoftDeleteDialog'));
 
@@ -35,6 +36,20 @@ function formatDate(date: string | null | undefined): string {
     month: 'short',
     year: '2-digit',
   });
+}
+
+// La primera cuota sin cobrar (gemela de CRM#1388, como en el 360). El servidor
+// manda la más antigua, así que puede haber pasado ya: entonces va en rojo y lo
+// dice, para que no se lea igual una cuota de hace dos meses que una de la
+// semana que viene.
+function ProximoVencimiento({ fecha }: { fecha?: string | null }) {
+  if (!fecha) return <span>—</span>;
+  const texto = formatDate(fecha);
+  const dias = diasHasta(fecha);
+  if (dias !== null && dias < 0) {
+    return <span className="text-destructive font-semibold" title="Esta cuota ya ha vencido y no consta cobrada">{texto} · vencida</span>;
+  }
+  return <span>{texto}</span>;
 }
 
 function cleanPhone(phone: string | null | undefined): string {
@@ -527,7 +542,7 @@ export default function ClientsPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                        {formatDate(item.proximo_vencimiento)}
+                        <ProximoVencimiento fecha={item.proximo_vencimiento} />
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
                         {item.last_interaction_at
@@ -600,7 +615,7 @@ export default function ClientsPage() {
                     </div>
 
                     <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground pt-1 border-t border-border/60">
-                      <span>Próxima cuota: {formatDate(item.proximo_vencimiento)}</span>
+                      <span>Próxima cuota: <ProximoVencimiento fecha={item.proximo_vencimiento} /></span>
                       <span>
                         Contacto: {item.last_interaction_at
                           ? formatDate(item.last_interaction_at)
