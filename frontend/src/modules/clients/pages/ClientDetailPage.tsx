@@ -27,10 +27,10 @@ import { useAvanceMoodle } from '../hooks/useAvanceMoodle';
 import AvanceMoodleBloque from '../components/AvanceMoodle';
 // Apostilla de La Haya (gemela de CRM#1130): el bloque sale solo si el cliente tiene alguna.
 import ApostillasBloque from '@/modules/apostillas/components/ApostillasBloque';
-import { esRolDeGestora } from '@/shared/lib/roles';
 import { useSuspensionesMoodle } from '../hooks/useSuspensionesMoodle';
 import SuspensionesMoodleBloque, { EtiquetaSuspendido } from '../components/SuspensionesMoodle';
 import { usePorQueNo } from '@/shared/lib/faltaPermiso';
+import { avatarColorFor } from '@/shared/lib/ui';
 
 const ConversionDialog = lazy(() => import('@/modules/conversions/components/ConversionDialog'));
 const ConversionsTab = lazy(() => import('@/modules/conversions/components/ConversionsTab'));
@@ -38,20 +38,12 @@ const LeadFormDialog = lazy(() => import('@/modules/leads/components/LeadFormDia
 const SoftDeleteDialog = lazy(() => import('@/modules/leads/components/SoftDeleteDialog'));
 const MergeLeadDialog = lazy(() => import('@/modules/leads/components/MergeLeadDialog'));
 
-const AVATAR_COLORS = [
-  'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
-  'bg-sky-100 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300',
-  'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
-  'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
-  'bg-violet-100 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300',
-];
-
 const INTERACTION_ICONS = { llamada: Phone, email: EnvelopeSimple, whatsapp: WhatsappLogo, nota: Note };
 const INTERACTION_COLORS = {
-  llamada:  'text-blue-600 bg-blue-50 dark:bg-blue-950/30',
-  email:    'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/30',
-  whatsapp: 'text-green-600 bg-green-50 dark:bg-green-950/30',
-  nota:     'text-amber-600 bg-amber-50 dark:bg-amber-950/30',
+  llamada:  'text-info bg-info-soft',
+  email:    'text-success bg-success-soft',
+  whatsapp: 'text-success bg-success-soft',
+  nota:     'text-warning bg-warning-soft',
 };
 
 // Con los centimos SIEMPRE. Esto son euros que alguien pago o que alguien debe,
@@ -83,9 +75,9 @@ function getInitials(name) {
 function KpiCard({ label, value, color = 'default', icon: Icon }) {
   const colors = {
     default: 'text-foreground',
-    green: 'text-emerald-600 dark:text-emerald-400',
-    orange: 'text-orange-600 dark:text-orange-400',
-    blue: 'text-blue-600 dark:text-blue-400',
+    green: 'text-success',
+    orange: 'text-warning',
+    blue: 'text-info',
   };
   return (
     <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-1">
@@ -145,11 +137,14 @@ export default function ClientDetailPage() {
   // Sus suspensiones en Moodle (gemela de CRM#531): solo lee el CRM; si está apagado, disponible: false.
   const suspensiones = useSuspensionesMoodle(id);
 
-  // El gestor puede gestionar sus propios clientes (registrar pagos, fraccionar,
-  // devoluciones). Admin/superadmin siempre. Otros gestores no ven los botones.
-  const canManage = user?.role === 'admin'
-    || user?.role === 'superadmin'
-    || (esRolDeGestora(user?.role) && lead?.responsable_id === user?.id);
+  // Dos condiciones, y hacen falta las dos (como en el 360, gemela de CRM#1388): que
+  // tenga el permiso, y que el cliente sea suyo o sea admin. El permiso dice QUÉ puede
+  // hacer; ser el responsable dice SOBRE QUIÉN. Antes solo se miraba el rol, y a quien
+  // le quitaban `conversions.edit` le seguían saliendo los botones (y el servidor, 403).
+  const canManage = can('conversions.edit')
+    && (user?.role === 'admin'
+      || user?.role === 'superadmin'
+      || lead?.responsable_id === user?.id);
   // Y si no, por qué (gemela de CRM#1341): falta el permiso, o es de otra gestora.
   const porQueNoDe = usePorQueNo();
   const porQueNoGestionar = canManage ? null
@@ -211,7 +206,7 @@ export default function ClientDetailPage() {
     );
   }
 
-  const avatarColor = AVATAR_COLORS[lead.id % AVATAR_COLORS.length];
+  const avatarColor = avatarColorFor(lead.id);
   const initials = getInitials(lead.nombre);
   const waPhone = cleanPhone(lead.telefono);
 
@@ -253,7 +248,7 @@ export default function ClientDetailPage() {
         <div className="flex-[1_1_32rem] min-w-0">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl font-bold">{lead.nombre}</h1>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-success-soft text-success-soft-foreground">
               <CheckCircle size={11} weight="fill" /> Cliente
             </span>
             <EtiquetaSuspendido datos={suspensiones.datos} />
@@ -278,7 +273,7 @@ export default function ClientDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           {waPhone && (
             <button type="button" onClick={abrirChatAqui} aria-label="Abrir el chat en el CRM"
-              className="h-9 px-3 rounded-lg border border-border bg-card hover:bg-green-50 dark:hover:bg-green-950/30 text-muted-foreground hover:text-green-700 dark:hover:text-green-400 transition-colors flex items-center gap-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/40">
+              className="h-9 px-3 rounded-lg border border-border bg-card hover:bg-success-soft text-muted-foreground hover:text-success-soft-foreground transition-colors flex items-center gap-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/40">
               <WhatsappLogo size={15} weight="regular" />
               <span className="hidden sm:inline">WhatsApp</span>
             </button>
@@ -314,7 +309,7 @@ export default function ClientDetailPage() {
               onClick={() => setMergeOpen(true)}
               aria-label="Fusionar cliente duplicado"
               title="Fusionar con otro cliente duplicado (mueve historial y elimina el duplicado)"
-              className="h-9 px-3 rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/30 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-950/50 transition-colors flex items-center gap-1.5 text-sm font-medium"
+              className="h-9 px-3 rounded-lg border border-border bg-card text-foreground hover:bg-muted transition-colors flex items-center gap-1.5 text-sm font-medium"
             >
               <GitMerge size={14} weight="regular" />
               <span className="hidden sm:inline">Fusionar</span>
@@ -325,7 +320,7 @@ export default function ClientDetailPage() {
               onClick={() => setDeleteOpen(true)}
               aria-label="Eliminar cliente (soft delete)"
               title="Eliminar cliente (queda en auditoría, no se ve más)"
-              className="h-9 px-3 rounded-lg border border-red-200 dark:border-red-800 bg-card hover:bg-red-50 dark:hover:bg-red-950/30 text-muted-foreground hover:text-red-600 transition-colors flex items-center gap-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-red-400/40"
+              className="h-9 px-3 rounded-lg border border-destructive/30 bg-card hover:bg-destructive-soft text-muted-foreground hover:text-destructive transition-colors flex items-center gap-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-destructive/40"
             >
               <Trash size={14} weight="regular" />
               <span className="hidden sm:inline">Eliminar</span>
