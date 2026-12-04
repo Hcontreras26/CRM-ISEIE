@@ -107,6 +107,9 @@ export const listLeadsSchema = z.object({
   conConversion: z.coerce.boolean().optional(),
   // Filtro operativo exclusivo de Clientes. No depende de importes de venta.
   installmentStatus: z.enum(['pending', 'completed', 'no_plan']).optional(),
+  // Estado de pago de un cliente (gemela de CRM#1388, que lo trae del 360): lo cobrado
+  // frente a lo facturado, sumando sus ventas.
+  estadoPago: z.enum(['pagado', 'parcial', 'sin_pagar', 'sin_ventas']).optional(),
   // Solo los que siguen suspendidos en Moodle (gemela de CRM#531). «true» o «1»; cualquier otra cosa, 400.
   suspendidoMoodle: z.enum(['true', '1']).transform(() => true).optional(),
   // Filtro rápido que filtra el servidor: las dos alertas del Dashboard (gemela

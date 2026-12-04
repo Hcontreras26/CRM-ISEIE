@@ -20,6 +20,9 @@ interface Props {
   setFilterProducto: (value: string) => void;
   filterInstallments: string;
   setFilterInstallments: (value: string) => void;
+  /** Gemela de CRM#1388: lo cobrado frente a lo facturado, filtrado en el servidor. */
+  filterEstadoPago: string;
+  setFilterEstadoPago: (value: string) => void;
   sortBy: string;
   setSortBy: (value: string) => void;
   gestores: Gestor[];
@@ -34,6 +37,14 @@ const INSTALLMENT_LABELS: Record<string, string> = {
   pending: 'Con cuotas pendientes',
   completed: 'Cuotas completadas',
   no_plan: 'Sin plan de cuotas',
+};
+
+// Los mismos textos que el 360 (gemela de CRM#1388).
+const ESTADO_PAGO_LABELS: Record<string, string> = {
+  pagado: 'Pagados',
+  parcial: 'Pago parcial',
+  sin_pagar: 'Sin pagar',
+  sin_ventas: 'Sin compras registradas',
 };
 
 const SORT_LABELS: Record<string, string> = {
@@ -53,6 +64,8 @@ export default function ClientsFiltersBar(props: Props) {
     setFilterProducto,
     filterInstallments,
     setFilterInstallments,
+    filterEstadoPago,
+    setFilterEstadoPago,
     sortBy,
     setSortBy,
     gestores,
@@ -113,6 +126,13 @@ export default function ClientsFiltersBar(props: Props) {
       onClear: () => setFilterInstallments(''),
     });
   }
+  if (filterEstadoPago) {
+    activePills.push({
+      key: 'pago',
+      label: ESTADO_PAGO_LABELS[filterEstadoPago] || filterEstadoPago,
+      onClear: () => setFilterEstadoPago(''),
+    });
+  }
   if (filterMoodle && setFilterMoodle) {
     activePills.push({ key: 'moodle', label: 'Con suspensión en Moodle', onClear: () => setFilterMoodle('') });
   }
@@ -122,6 +142,7 @@ export default function ClientsFiltersBar(props: Props) {
     setFilterResp('');
     setFilterProducto('');
     setFilterInstallments('');
+    setFilterEstadoPago('');
     setFilterMoodle?.('');
   }
 
@@ -201,6 +222,19 @@ export default function ClientsFiltersBar(props: Props) {
                       <option key={product.id} value={String(product.id)}>
                         {product.nombre}
                       </option>
+                    ))}
+                  </select>
+                </Row>
+
+                <Row label="Estado de pago">
+                  <select
+                    value={filterEstadoPago}
+                    onChange={(event) => setFilterEstadoPago(event.target.value)}
+                    className="w-full h-9 px-3 rounded-md border border-border bg-muted/40 text-sm"
+                  >
+                    <option value="">Cualquier estado de pago</option>
+                    {Object.entries(ESTADO_PAGO_LABELS).map(([key, label]) => (
+                      <option key={key} value={key}>{label}</option>
                     ))}
                   </select>
                 </Row>

@@ -822,7 +822,7 @@ export async function contarFiltrosRapidos({ projectId, projectIds, responsableI
   return rows[0];
 }
 
-export async function findAll({ projectId, projectIds, status, pasoProceso, responsableId, unassigned, canal, paisEntrada = null, productId, search, page, limit, includeConverted, dateFrom, dateTo, sort, dir, duplicated, reincidente, conConversion, installmentStatus, qf, suspendidoMoodle }) {
+export async function findAll({ projectId, projectIds, status, pasoProceso, responsableId, unassigned, canal, paisEntrada = null, productId, search, page, limit, includeConverted, dateFrom, dateTo, sort, dir, duplicated, reincidente, conConversion, installmentStatus, estadoPago, qf, suspendidoMoodle }) {
   const conditions = [];
   const params = [];
   let paramIdx = 1;
@@ -884,6 +884,17 @@ export async function findAll({ projectId, projectIds, status, pasoProceso, resp
     } else if (installmentStatus === 'no_plan') {
       conditions.push(`NOT ${hasInstallments}`);
     }
+  }
+  // Estado de pago (gemela de CRM#1388, que lo trae del 360): con las mismas sumas que
+  // «total_compras» y «total_pagado» de la lista (importe_total e importe_pagado de sus
+  // ventas). SQL fijo elegido por un enum validado: sin parámetros, no toca `paramIdx`.
+  if (conConversion && estadoPago) {
+    const facturado = `(SELECT COALESCE(SUM(c_p.importe_total), 0) FROM conversions c_p WHERE c_p.lead_id = l.id)`;
+    const cobrado = `(SELECT COALESCE(SUM(c_p.importe_pagado), 0) FROM conversions c_p WHERE c_p.lead_id = l.id)`;
+    if (estadoPago === 'pagado') conditions.push(`(${facturado} > 0 AND ${cobrado} >= ${facturado})`);
+    else if (estadoPago === 'parcial') conditions.push(`(${cobrado} > 0 AND ${cobrado} < ${facturado})`);
+    else if (estadoPago === 'sin_pagar') conditions.push(`(${facturado} > 0 AND ${cobrado} = 0)`);
+    else if (estadoPago === 'sin_ventas') conditions.push(`${facturado} = 0`);
   }
   // Con suspensión en Moodle (gemela de CRM#531): siguen suspendidos (la cuenta o un curso)
   // según el último aviso del plugin. Solo con SUSPENSIONES_MOODLE_EN_PRODUCCION y la

@@ -208,6 +208,8 @@ export default function ClientsPage() {
     resp: '',
     prod: '',
     cuotas: '',
+    // Gemela de CRM#1388: lo cobrado frente a lo facturado (server-side), con la clave del 360.
+    estado_pago: '',
     // Gemela de CRM#531: 'suspendidos' = solo los que siguen suspendidos en Moodle (server-side).
     moodle: '',
     sort: 'nombre',
@@ -218,6 +220,7 @@ export default function ClientsPage() {
     resp: filterResp,
     prod: filterProducto,
     cuotas: filterInstallments,
+    estado_pago: filterEstadoPago,
     moodle: filtroMoodle,
     sort: sortBy,
     page,
@@ -226,6 +229,7 @@ export default function ClientsPage() {
     resp: string;
     prod: string;
     cuotas: string;
+    estado_pago: string;
     moodle: string;
     sort: string;
     page: number;
@@ -248,6 +252,10 @@ export default function ClientsPage() {
   );
   const setFilterInstallments = useCallback(
     (value: string) => setUrlFilters({ cuotas: value, page: 1 }),
+    [setUrlFilters],
+  );
+  const setFilterEstadoPago = useCallback(
+    (value: string) => setUrlFilters({ estado_pago: value, page: 1 }),
     [setUrlFilters],
   );
   const setFilterMoodle = useCallback(
@@ -341,6 +349,7 @@ export default function ClientsPage() {
       else if (filterResp) params.set('responsableId', filterResp);
       if (filterProducto) params.set('productId', filterProducto);
       if (filterInstallments) params.set('installmentStatus', filterInstallments);
+      if (filterEstadoPago) params.set('estadoPago', filterEstadoPago);
       if (filterMoodle === 'suspendidos') params.set('suspendidoMoodle', 'true');
 
       const response = await client.get(`/leads?${params.toString()}`, {
@@ -371,6 +380,7 @@ export default function ClientsPage() {
     filterResp,
     filterProducto,
     filterInstallments,
+    filterEstadoPago,
     filterMoodle,
   ]);
 
@@ -399,7 +409,7 @@ export default function ClientsPage() {
   });
 
   const hasActiveFilters = Boolean(
-    search.trim() || filterResp || filterProducto || filterInstallments || filterMoodle,
+    search.trim() || filterResp || filterProducto || filterInstallments || filterEstadoPago || filterMoodle,
   );
   const totalPages = Math.max(1, Math.ceil(totalBackend / PAGE_SIZE));
 
@@ -433,6 +443,8 @@ export default function ClientsPage() {
           setFilterProducto={setFilterProducto}
           filterInstallments={filterInstallments}
           setFilterInstallments={setFilterInstallments}
+          filterEstadoPago={filterEstadoPago}
+          setFilterEstadoPago={setFilterEstadoPago}
           sortBy={sortBy}
           setSortBy={setSortBy}
           gestores={gestores}
