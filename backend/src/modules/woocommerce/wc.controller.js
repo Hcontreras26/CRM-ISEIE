@@ -11,7 +11,9 @@ import { scrapeProductPage } from './html-scraper.js';
 import { fetchCptAll, mapCptItemToProduct, findSeoPageForProduct } from './wp-rest.js';
 
 const credsSchema = z.object({
-  project_id: z.number().int().positive(),
+  // No cuenta: se guarda en el campus de `?projectId=`, el que ya comprobó
+  // projectAccess. Se admite porque la pantalla lo sigue mandando.
+  project_id: z.number().int().positive().optional(),
   store_url: z.string().url(),
   // consumer_key opcional: para source_strategy='wp_pages' no se necesita auth WC.
   consumer_key: z.string().optional().default(''),
@@ -63,7 +65,11 @@ export const upsertCreds = async (req, res, next) => {
       const fieldPath = first.path.join('.');
       throw new AppError(`Campo invalido: ${fieldPath} - ${first.message}`, 400, 'VALIDATION_ERROR');
     }
-    const r = await model.upsertCreds(parsed.data.project_id, parsed.data);
+    // El campus es el de projectAccess, nunca el del cuerpo: con
+    // `?projectId=<el mío>` y `project_id: <otro>` se guardaban las
+    // credenciales de otra empresa.
+    const projectId = req.projectId;
+    const r = await model.upsertCreds(projectId, { ...parsed.data, project_id: projectId });
     res.json({ success: true, data: enmascarar(r) });
   } catch (e) { next(e); }
 };
