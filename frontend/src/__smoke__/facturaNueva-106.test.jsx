@@ -78,7 +78,7 @@ describe('Nueva factura (#106)', () => {
     const fila = screen.getByRole('textbox', { name: 'Concepto 1' }).parentElement;
     // 7 columnas en el móvil: cantidad, precio y subtotal, 2 cada uno.
     expect(fila.className).toMatch(/grid-cols-7 sm:grid-cols-12/);
-    expect([...fila.children].find((h) => h.textContent.includes('0.00')).className).toMatch(/col-span-2 sm:col-span-1/);
+    expect([...fila.children].find((h) => h.textContent.includes('0,00')).className).toMatch(/col-span-2 sm:col-span-1/);
     expect(screen.getByRole('spinbutton', { name: 'Cantidad del concepto 1' })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: 'Precio unitario del concepto 1' })).toBeTruthy();
     // La cabecera de columnas solo sale cuando cabe.
@@ -94,10 +94,11 @@ describe('Nueva factura (#106)', () => {
     expect(screen.getByLabelText(/Motivo del abono/).tagName).toBe('TEXTAREA');
   });
 
-  it('sin proyecto elegido, lo pide', async () => {
+  // #1391: como en el 360, pregunta de qué campus es en vez de quedarse en un aviso.
+  it('sin campus puesto, pregunta cuál con el desplegable del CRM', async () => {
     ctx.proyecto = { id: -1, nombre: 'Todos' };
     await abrir();
-    expect(screen.getByText('Selecciona un proyecto.')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Campus de la factura' })).toBeTruthy();
   });
 
   it('cada etiqueta enlazada a su campo', async () => {

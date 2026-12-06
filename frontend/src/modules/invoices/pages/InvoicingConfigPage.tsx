@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { FloppyDisk, ArrowsClockwise } from '@phosphor-icons/react';
 import { useProjectContext } from '@/contexts/ProjectContext';
-import { useAuth } from '@/contexts/AuthContext';
+import usePermission from '@/shared/hooks/usePermission';
 import PageHeader from '@/shared/components/ui/PageHeader';
 import { invoicesApi } from '../api/invoices.api';
 import type { InvoiceSequence, Issuer } from '../api/invoices.api';
@@ -10,11 +10,13 @@ import { toast } from '@/shared/hooks/useToast';
 
 export default function InvoicingConfigPage() {
   const { activeProject } = useProjectContext() as { activeProject: { id?: number | null; nombre?: string } };
-  const { user } = useAuth() as { user: { role?: string } | null };
+  const { can } = usePermission();
   const pid = activeProject?.id;
   // Base de facturación (/finanzas en ISEIH, /accounting en ISEIE).
   const invBase = useLocation().pathname.split('/facturas')[0];
-  const canEdit = ['admin', 'superadmin', 'soporte'].includes(user?.role || '');
+  // Por el PERMISO, no por el rol (norma #423): es lo que pide el servidor en
+  // cada ruta de esta pantalla (`facturas.configurar`).
+  const canEdit = can('facturas.configurar') === true;
 
   const [piePagoDefault, setPiePagoDefault] = useState('');
   const [serieDefault, setSerieDefault] = useState('A');
@@ -161,7 +163,9 @@ export default function InvoicingConfigPage() {
   }
 
   if (!pid) return <div className="p-8 text-muted-foreground">Selecciona un proyecto.</div>;
-  if (!canEdit) return <div className="p-8 text-muted-foreground">Solo admin/superadmin/soporte puede ver esta página.</div>;
+  // Sin el permiso, la pantalla general de «No tienes acceso» (AppLayout, por la
+  // ruta) ya ha salido en su lugar, con el botón de pedirlo (#1391).
+  if (!canEdit) return null;
 
   return (
     <div className="space-y-5 pb-8">
@@ -237,13 +241,13 @@ export default function InvoicingConfigPage() {
                 <div>
                   <div className="text-sm font-medium flex items-center gap-2">
                     {iss.razon_social}
-                    {iss.es_default && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">DEFAULT</span>}
+                    {iss.es_default && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-success-soft text-success-soft-foreground">DEFAULT</span>}
                   </div>
                   <div className="text-[11px] text-muted-foreground">{iss.nif}{iss.ciudad ? ` · ${iss.ciudad}` : ''}{iss.iban ? ` · ${iss.iban}` : ''}</div>
                 </div>
                 <div className="flex gap-1">
                   <button onClick={() => { setLogoFile(null); setEditingIssuer(iss); }} className="h-7 px-2 rounded border border-border text-[11px] hover:bg-muted">Editar</button>
-                  <button onClick={() => removeIssuer(iss.id)} className="h-7 px-2 rounded border border-red-300 text-[11px] text-red-600 hover:bg-red-50">Eliminar</button>
+                  <button onClick={() => removeIssuer(iss.id)} className="h-7 px-2 rounded border border-destructive/40 text-[11px] text-destructive hover:bg-destructive-soft">Eliminar</button>
                 </div>
               </div>
             ))}
@@ -379,7 +383,7 @@ export default function InvoicingConfigPage() {
           {sequences.length === 0 ? (
             <p className="text-xs text-muted-foreground italic">Aún no se ha emitido ninguna factura en este proyecto.</p>
           ) : (
-            <table className="w-full text-sm">
+            <table className="tabla-cifras w-full text-sm">
               <thead className="bg-muted/50 border-y">
                 <tr>
                   <th className="px-3 py-2 text-left text-xs text-muted-foreground">Año</th>

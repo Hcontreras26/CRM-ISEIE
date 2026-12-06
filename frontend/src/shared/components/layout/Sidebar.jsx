@@ -509,6 +509,11 @@ const SIN_ENTRADA = {
   '/conexion/webhooks/transferencias': ['webhooks_salientes.view'],
   // Las pestañas de Finanzas › Conciliación (CRM#905): la de facturas y cobros.
   '/accounting/conciliacion/facturas': 'facturas.gestionar',
+  // Las dos pantallas que cuelgan de Facturas (CRM#1391): lo que pide su servidor.
+  // Cada una decidía por su cuenta («Solo admin/superadmin/soporte puede ver
+  // esta página», por el ROL) y sin botón para pedir el permiso.
+  '/accounting/facturas/automatica': 'facturas.automatica',
+  '/accounting/facturas/configuracion': 'facturas.configurar',
   // La de cargos de Stripe (CRM#906): la clave de «Asociar» en Pagos Stripe.
   '/accounting/conciliacion/cargos-stripe': 'stripe.edit',
   // Productos › Formaciones (gemela de CRM#1113): crear y editar formaciones con sus

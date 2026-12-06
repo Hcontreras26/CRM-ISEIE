@@ -1,5 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Receipt, Eye, PaperPlaneTilt, CheckCircle, X, MagnifyingGlass, Gear, ArrowCounterClockwise, FileText, DownloadSimple, Trash, LinkSimple, ArrowUUpLeft, Info } from '@phosphor-icons/react';
+// Los atajos de fecha. El mismo componente para todas las pantallas con
+// rango: Diego los pidio tres veces en cuatro dias, y eso no son tres tareas.
+import RangoRapido from '@/shared/components/ui/RangoRapido';
 import { Link, useLocation } from 'react-router-dom';
 import { useProjectContext } from '@/contexts/ProjectContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -33,14 +36,14 @@ const fmt = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', c
 const fmtDate = (s: string | null) => s ? formatDateNumeric(s) : '—';
 
 const ESTADO_BADGE: Record<string, string> = {
-  borrador: 'bg-amber-100 text-amber-800 border border-amber-300',
-  emitida:  'bg-blue-100 text-blue-800',
-  enviada:  'bg-amber-100 text-amber-800',
-  pagada:   'bg-emerald-100 text-emerald-800',
-  cancelada: 'bg-red-100 text-red-800',
+  borrador: 'bg-warning-soft text-warning-soft-foreground border border-warning/30',
+  emitida:  'bg-info-soft text-info-soft-foreground',
+  enviada:  'bg-warning-soft text-warning-soft-foreground',
+  pagada:   'bg-success-soft text-success-soft-foreground',
+  cancelada: 'bg-destructive-soft text-destructive-soft-foreground',
 };
 
-type Stats = { total: number; emitidas: number; enviadas: number; pagadas: number; canceladas: number; total_facturado: number; total_cobrado: number; total_iva: number };
+type Stats = { total: number; borradores?: number; emitidas: number; enviadas: number; pagadas: number; canceladas: number; total_facturado: number; total_cobrado: number; total_iva: number };
 
 export default function InvoicesPage() {
   const { activeProject, projects, switchProject } = useProjectContext() as {
@@ -78,13 +81,13 @@ export default function InvoicesPage() {
         .catch(() => setInterruptores((s) => ({ ...s, auditoria: false })));
     }
   }, [puedeCola, puedeAuditoria]);
-  // Corregir, abonar, asociar a una venta y borrar: quien lleva un equipo
-  // comercial no gestiona ninguna factura (Diego, 09/11: «solo Daniela»; el
-  // servidor le da 403). No se le enseña lo que no puede hacer (QA 09/11).
+  // Corregir, abonar, asociar a una venta y eliminar: el permiso Y no llevar un
+  // equipo comercial (Diego, 09/11/2026). El servidor ya le da 403 a quien lo
+  // lleva; aquí no se le enseñan los botones (QA del 09/11).
   // Diego, 19/11/2026: con acceso a facturación («Poner número al cobrar») se ven
   // todas las facturas del campus y se corrigen, lleve o no un equipo.
   const accesoFacturacion = can('facturas.emitir');
-  const gestionaFacturas = canManage && (!llevaEquipo || accesoFacturacion);
+  const puedeCorregir = canManage && (!llevaEquipo || accesoFacturacion);
   // CRM#1034: borrar una EMITIDA por error es un permiso aparte.
   const puedeEliminarPorError = can('facturas.eliminar_por_error');
   // CRM#1301: devolver a la cola una mal emitida y sin enviar (gestora, líder y
@@ -108,6 +111,7 @@ export default function InvoicesPage() {
     return paymentId > 0 ? { paymentId, projectId: Number(q.get('campus')) || null } : null;
   })();
   const esAbonos = tab === 'abonos';
+  // tipo enviado al backend según la pestaña activa.
   const tipoTab = tab === 'proformas' ? 'proforma' : tab === 'abonos' ? 'rectificativa' : 'normal';
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -154,14 +158,15 @@ export default function InvoicesPage() {
     El nombre de la sociedad, CON su alias cuando lo tiene.
 
     Dos emisores pueden compartir razon social y NIF y ser cosas distintas a
-    efectos de numeracion. En MultiCRM paso con Solvenic: el desplegable sacaba
-    dos opciones identicas, elegir era a ciegas, y una factura entera parecia no
-    existir porque vivia en la otra.
+    efectos de numeracion: en MultiCRM, el 9 y el 11 son los dos «Ictess
+    Ingenieria e Innovacion SL», y el 11 es el que Diego llama Solvenic. En el
+    desplegable salian dos opciones identicas, asi que elegir era a ciegas y la
+    factura 2026/0079 --de Solvenic-- parecia no existir.
   */
   const nombreSociedad = (i?: { razon_social?: string; alias?: string | null } | null): string =>
     i ? (i.alias ? `${i.razon_social} · ${i.alias}` : (i.razon_social || '')) : '';
   const [ventasSinFactura, setVentasSinFactura] = useState<VentaSinFactura[]>([]);
-  // Cobros de Stripe cobrados pero SIN cliente asociado: salen aqui igual que en
+  // Cobros de Stripe cobrados pero SIN cliente asociado: salen aquí igual que en
   // Pagos Stripe, porque hasta asociarlos no generan factura.
   const [stripeSinAsociar, setStripeSinAsociar] = useState<Array<{ id: number; customer_name: string | null; customer_email: string | null; amount: number; stripe_created_at: string }>>([]);
   // Borrador que se está validando/emitiendo (abre el diálogo de completar datos)
@@ -201,8 +206,9 @@ export default function InvoicesPage() {
     const periodo = { from: filters.from, to: filters.to, estado: filters.estado };
     setLoading(true);
     try {
-      // Modo sociedad (admin): facturas globales de esa empresa emisora; el resto
-      // (stats, emisores, ventas sin factura) sigue por proyecto activo.
+      // Modo sociedad (admin): facturas globales de esa empresa emisora. Las
+      // ventas sin factura tambien van por sociedad; los emisores y los ajustes
+      // siguen siendo por proyecto, que es como se configuran.
       const listParams = porSociedad
         ? { issuerId: Number(filterIssuer), ...(filterProject ? { projectId: Number(filterProject) } : {}), ...filters, tipo: tipoTab, page, limit: PER_PAGE }
         : todos
@@ -230,8 +236,9 @@ export default function InvoicesPage() {
       // Cobros Stripe sin asociar del proyecto (no bloqueante).
       // `sinEquivalente=1`: aqui solo los huecos DE VERDAD. Un cargo sin enlazar
       // que ya tiene su cobro apuntado a mano no es dinero que falte, y salia
-      // repetido con la cola de facturacion. Para enlazarlos uno a uno esta la
-      // pantalla de Pagos Stripe, que los sigue enseñando todos.
+      // repetido con la cola de facturacion (los 859,10 de Innovacion Verde).
+      // Para enlazarlos uno a uno esta la pantalla de Pagos Stripe, que los
+      // sigue enseñando todos.
       // Con «Todos», no: es la cola de UN campus, y la de todos ya está en Pagos Stripe.
       if (todos) { setStripeSinAsociar([]); return; }
       client.get<typeof stripeSinAsociar>(`/stripe-payments?projectId=${pid}&linked=no&status=succeeded&facturables=1&sinEquivalente=1&limit=50`)
@@ -254,8 +261,12 @@ export default function InvoicesPage() {
 
   // Por defecto (admin): mostrar las facturas de la SOCIEDAD emisora del proyecto
   // (cruzando todos los proyectos de esa empresa), no solo las del proyecto activo.
+  // Así una factura CEDIA cargada en otro proyecto igual aparece. Se resetea al
+  // cambiar de proyecto (los emisores del proyecto se recargan).
   useEffect(() => {
     if (!isAdmin || issuers.length === 0) return;
+    // La sociedad por defecto es la del proyecto que estamos consultando
+    // (projects.sociedad_emisora_id). Si no la encontramos, caemos a la default.
     const soc = activeProject?.sociedad_emisora_id;
     const match = soc != null ? issuers.find((i) => i.id === soc) : null;
     const def = match || issuers.find((i) => (i as { es_default?: boolean }).es_default) || issuers[0];
@@ -338,53 +349,54 @@ export default function InvoicesPage() {
         title="Facturas"
         subtitle={`Histórico fiscal — ${activeProject?.nombre || ''}`}
         actions={(
-          // Gemela de CRM#917: sin `flex-wrap` los botones iban en una sola
-          // línea y en el móvil sacaban la página de la pantalla.
+          // CRM#917: sin `flex-wrap` los botones iban en una sola línea y, a
+          // 375 px, la página medía 481. Ahora saltan de línea si no caben.
           <div className="flex flex-wrap gap-2">
-            <TutorialButton />
             {/* Anular una emitida, la rectificativa y los huecos (recorrido, 18/11). */}
             <VerRecorrido id="anular-factura" listo={!loading} />
-            {/* Los abonos (rectificativas) solo los emite un administrador. Las
-                gestoras pueden ver la pestaña pero no crear abonos. */}
-            {!(esAbonos && !canManage) && (
+            {/* Los abonos (rectificativas) los emite un admin o una gestora con
+                permiso factura_manager. Las demás ven la pestaña pero no crean. */}
+            {!(esAbonos && !puedeCorregir) && (
               <Link to={esAbonos ? 'nueva?tipo=rectificativa' : esProformas ? 'nueva?tipo=proforma' : 'nueva'}
                 className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90">
                 {esProformas ? <FileText size={14} weight="bold" /> : <Receipt size={14} weight="bold" />}
                 {esAbonos ? 'Nuevo abono' : esProformas ? 'Nueva proforma' : 'Nueva factura'}
               </Link>
             )}
-            {/* Formularios, facturas que salieron solas y la auditoría (#764, 24/11). */}
-            {can('facturas.automatica') && (
-              <Link to="automatica" data-recorrido="facturas-automatica"
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-border bg-card text-sm font-semibold hover:bg-muted">
-                <PaperPlaneTilt size={14} weight="bold" /> Facturación automática
-              </Link>
-            )}
-            <Link to="configuracion"
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-border bg-card text-sm font-semibold hover:bg-muted">
-              <Gear size={14} weight="bold" /> Configuración
-            </Link>
           </div>
         )}
       />
 
       {/* Probar lo nuevo de staging (CRM#856): un recorrido por función, solo al pulsarlo.
           Apagada en este servidor, el botón lo dice. */}
-      {(can('facturas.cola') || can('facturas.auditoria') || can('facturas.emitir')) && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>Ver cómo funciona:</span>
-          {interruptores.facturaAutomatica !== null && (
-            <VerComoFunciona id="factura-automatica" texto="Factura automática" apagada={!interruptores.facturaAutomatica} compacto />
-          )}
-          {interruptores.auditoria !== null && (
-            <VerComoFunciona id="auditoria-facturacion" texto="Auditoría y pausa" apagada={!interruptores.auditoria} compacto />
-          )}
-          <VerComoFunciona id="factura-duplicada" texto="Factura duplicada" compacto />
-        </div>
-      )}
+      {/* #1391: el vídeo del tutorial va aquí, con los recorridos, y no en la
+          cabecera: con cinco botones la cabecera caía en dos filas a 1280 px.
+          El vídeo es para todos; los recorridos, para quien factura. */}
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>Ver cómo funciona:</span>
+        <TutorialButton compacto />
+        {(can('facturas.cola') || can('facturas.auditoria') || can('facturas.emitir')) && (
+          <>
+            {interruptores.facturaAutomatica !== null && (
+              <VerComoFunciona id="factura-automatica" texto="Factura automática" apagada={!interruptores.facturaAutomatica} compacto />
+            )}
+            {interruptores.auditoria !== null && (
+              <VerComoFunciona id="auditoria-facturacion" texto="Auditoría y pausa" apagada={!interruptores.auditoria} compacto />
+            )}
+            <VerComoFunciona id="factura-duplicada" texto="Factura duplicada" compacto />
+          </>
+        )}
+      </div>
 
       {/* Si la serie tiene agujeros, se dice aqui: es donde se factura. */}
       <AvisoHuecosFacturas projectId={activeProject?.id} />
+
+      {canManage && llevaEquipo && !accesoFacturacion && (
+        <p role="note" className="text-xs text-muted-foreground border border-border rounded-md px-3 py-2 bg-muted/40">
+          Llevas un equipo comercial: ves las facturas de tu equipo, pero corregirlas, abonarlas, asociarlas a una
+          venta o eliminarlas lo hace la administración sin equipo.
+        </p>
+      )}
 
       {/* Solo sale en el listado normal: es el estado de la facturacion, no de las proformas. */}
       {/* Con una empresa elegida arriba no hay un proyecto en la cabecera: una cola por campus
@@ -401,31 +413,187 @@ export default function InvoicesPage() {
         </>
       ) : <FacturacionAlDiaCard projectId={activeProject?.id} resaltar={cobroBuscado} />)}
 
-      {/* Pestañas: facturas fiscales vs proformas (presupuestos). Gemela de
-          CRM#917: a 320 px no caben las tres; la tira se desplaza ella sola en
-          vez de ensanchar la página. */}
-      <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-border bg-muted/30 p-1 text-sm font-semibold" data-recorrido="facturas-pestanas">
-        {([['facturas', 'Facturas', Receipt], ['proformas', 'Proformas', FileText], ['abonos', 'Abonos', ArrowCounterClockwise]] as const).map(([k, label, Icon]) => (
-          <button key={k} type="button" onClick={() => setTab(k)}
-            className={`inline-flex items-center gap-1.5 px-4 h-8 rounded-md transition ${tab === k ? 'bg-primary text-primary-foreground shadow' : 'text-muted-foreground hover:text-foreground'}`}>
-            <Icon size={14} weight="bold" /> {label}
-          </button>
-        ))}
+      {/* #1391: las pestañas y, a su derecha, las otras pantallas de Facturas.
+          «Facturación automática» y «Configuración» iban en la cabecera, que en
+          el 360 comparte la barra con el selector de campus: con cuatro botones
+          caía en dos filas y cortaba el título. Como «Otras vistas» de Ingresos. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Pestañas: facturas fiscales vs proformas (presupuestos) */}
+        <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-border bg-muted/30 p-1 text-sm font-semibold" data-recorrido="facturas-pestanas">
+          {([['facturas', 'Facturas', Receipt], ['proformas', 'Proformas', FileText], ['abonos', 'Abonos', ArrowCounterClockwise]] as const).map(([k, label, Icon]) => (
+            <button key={k} type="button" onClick={() => setTab(k)}
+              className={`inline-flex items-center gap-1.5 px-4 h-8 rounded-md transition ${tab === k ? 'bg-primary text-primary-foreground shadow' : 'text-muted-foreground hover:text-foreground'}`}>
+              <Icon size={14} weight="bold" /> {label}
+            </button>
+          ))}
+        </div>
+        {(can('facturas.automatica') || can('facturas.configurar')) && (
+          <nav aria-label="Otras pantallas de Facturas" className="ml-auto inline-flex items-center gap-4 text-sm font-semibold">
+            {/* Formularios, facturas que salieron solas y la auditoría (#764, 24/11). */}
+            {can('facturas.automatica') && (
+              <Link to="automatica" data-recorrido="facturas-automatica" className="inline-flex items-center gap-1.5 text-primary hover:underline">
+                <PaperPlaneTilt size={14} weight="bold" /> Facturación automática
+              </Link>
+            )}
+            {/* Solo a quien puede entrar: a la gestora le salía y la pantalla la echaba. */}
+            {can('facturas.configurar') && (
+              <Link to="configuracion" className="inline-flex items-center gap-1.5 text-primary hover:underline">
+                <Gear size={14} weight="bold" /> Configuración
+              </Link>
+            )}
+          </nav>
+        )}
       </div>
 
       {!esProformas && stats && puedeFacturar && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard icon={Receipt} iconBg="bg-blue-50 text-blue-600 dark:bg-blue-950/30 dark:text-blue-400"
+          <KpiCard icon={Receipt} iconBg="bg-info-soft text-info-soft-foreground"
             label={hayFechas ? 'Facturas del periodo' : 'Total facturas'} numericValue={stats.total} />
-          <KpiCard icon={Receipt} iconBg="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400"
+          <KpiCard icon={Receipt} iconBg="bg-success-soft text-success-soft-foreground"
             label="Facturado" numericValue={Number(stats.total_facturado)} format={(n) => fmt(Number(n))} />
-          <KpiCard icon={CheckCircle} iconBg="bg-violet-50 text-violet-600 dark:bg-violet-950/30 dark:text-violet-400"
+          <KpiCard icon={CheckCircle} iconBg="bg-primary/10 text-primary"
             label="Cobrado" numericValue={Number(stats.total_cobrado)} format={(n) => fmt(Number(n))} />
-          <KpiCard icon={Receipt} iconBg="bg-amber-50 text-amber-600 dark:bg-amber-950/30 dark:text-amber-400"
+          <KpiCard icon={Receipt} iconBg="bg-warning-soft text-warning-soft-foreground"
             label="IVA acumulado" numericValue={Number(stats.total_iva)} format={(n) => fmt(Number(n))} />
         </div>
       )}
 
+      {porSociedad && (
+        <div className="text-xs rounded-md border border-primary/30 bg-primary/5 text-primary px-3 py-2">
+          Mostrando facturas de <strong>{nombreSociedad(allIssuers.find((i) => String(i.id) === filterIssuer)) || 'la sociedad'}</strong>
+          {filterProject
+            ? <> · proyecto <strong>{sociedadProjects.find((p) => String(p.id) === filterProject)?.nombre}</strong>.</>
+            : <> entre <strong>todos sus proyectos</strong> (correlativo en orden). La columna <strong>Proyecto</strong> indica a quién pertenece cada factura.</>}
+        </div>
+      )}
+
+      {/* Cobros de Stripe sin asociar — también visibles aquí, no solo en Pagos Stripe.
+          Hasta asociarlos a un cliente NO generan factura. */}
+      {!esProformas && puedeFacturar && stripeSinAsociar.length > 0 && (
+        <div className="bg-destructive-soft/70 border border-destructive/50 rounded-lg overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-destructive/40 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <X size={15} weight="bold" className="text-destructive" />
+              <span className="font-semibold text-sm text-destructive-soft-foreground">Cobros de Stripe sin asociar</span>
+              <span className="text-[11px] text-muted-foreground">
+                · {stripeSinAsociar.length} cobro{stripeSinAsociar.length !== 1 ? 's' : ''} sin cliente — <strong>no generan factura</strong> hasta asociarlos
+              </span>
+            </div>
+            <Link to="/accounting/pagos-stripe"
+              className="h-8 px-3 rounded-md bg-destructive text-white text-[11px] font-semibold hover:bg-destructive/90 inline-flex items-center gap-1">
+              Asociar en Pagos Stripe →
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="tabla-cifras w-full text-[13px]">
+              <tbody>
+                {stripeSinAsociar.slice(0, 8).map((p) => (
+                  <tr key={p.id} className="border-b border-destructive/20 last:border-0">
+                    <td className="px-3 py-2 whitespace-nowrap">{fmtDate(p.stripe_created_at)}</td>
+                    <td className="px-3 py-2 font-medium">{p.customer_name || '—'}</td>
+                    <td className="px-3 py-2 text-muted-foreground">{p.customer_email || '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums font-semibold">{fmt(Number(p.amount))}</td>
+                    <td className="px-3 py-2 text-right">
+                      <Link to="/accounting/pagos-stripe" className="text-[11px] font-bold text-destructive-soft-foreground hover:underline">
+                        NO ASOCIADO · ASOCIAR
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {stripeSinAsociar.length > 8 && (
+              <div className="px-3 py-2 text-[11px] text-muted-foreground">y {stripeSinAsociar.length - 8} más…</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Ya no se esconde en modo sociedad: la consulta acepta los campus. */}
+      {!porSociedad && !esProformas && puedeFacturar && ventasSinFactura.length > 0 && (
+        <div className="bg-warning-soft/60 border border-warning/40 rounded-lg overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-warning/40 flex items-center gap-2">
+            <Receipt size={15} weight="bold" className="text-warning" />
+            <span className="font-semibold text-sm">Ventas sin factura</span>
+            <span className="text-[11px] text-muted-foreground">· {ventasSinFactura.length} venta{ventasSinFactura.length !== 1 ? 's' : ''} registrada{ventasSinFactura.length !== 1 ? 's' : ''} sin factura emitida</span>
+          </div>
+          {/* Diego: «las ventas sin factura y la cola de facturación son como
+              lo mismo». Se solapan y la pantalla no lo decia. No son iguales:
+              arriba van los COBROS pendientes de facturar, en orden; aqui las
+              VENTAS sin ninguna factura, incluidas las que todavia no han
+              cobrado nada. Una venta con cobro sale en las dos. */}
+          <p className="px-4 py-2 text-[11px] leading-snug text-muted-foreground border-b border-warning/30">
+            Esto son <b>ventas</b>; arriba, en la cola, van los <b>cobros</b> pendientes de facturar.
+            {' '}Una venta que ya tiene algún cobro sale en las dos:
+            {' '}<b>emítela desde la cola</b>, que es la que respeta el orden de la numeración.
+            {' '}Aquí quedan sobre todo las que aún no han cobrado nada, y por eso todavía no se pueden facturar.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="tabla-cifras w-full text-[13px]">
+              <thead className="bg-warning-soft/40 border-b border-warning/40">
+                <tr>
+                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Fecha</th>
+                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Cliente</th>
+                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Producto</th>
+                  <th className="px-3 py-2 text-right text-xs text-muted-foreground">Importe</th>
+                  <th className="px-3 py-2 text-right text-xs text-muted-foreground">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ventasSinFactura.map((v) => (
+                  <tr key={v.conversion_id} className="border-b border-warning/20 last:border-0">
+                    <td className="px-3 py-2">{fmtDate(v.fecha_conversion)}</td>
+                    <td className="px-3 py-2 font-medium">{v.cliente_nombre}</td>
+                    <td className="px-3 py-2 text-muted-foreground">{v.producto_contratado || '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums font-semibold">{fmt(Number(v.importe_total))}</td>
+                    <td className="px-3 py-2 text-right">
+                      {Number(v.importe_pagado) > 0 ? (
+                        // Ya cobrada: su factura sale de la cola (por pago y en orden de fecha), no de
+                        // una proforma. Diego, 21/10: «todas las que salen en proforma ya están pagadas».
+                        // «Factúrala desde la cola» lleva a SU cobro en la cola (CRM#1043).
+                        v.primer_cobro_id ? (
+                          <Link
+                            to={`?cobro=${v.primer_cobro_id}${v.project_id ? `&campus=${v.project_id}` : ''}`}
+                            onClick={() => setTab('facturas')}
+                            className="text-[11px] font-semibold text-success hover:underline"
+                            title="Ya tiene cobros: su factura sale de la cola de facturación, por orden de fecha. Te lleva a ese cobro en la cola.">
+                            Cobrada · factúrala desde la cola →
+                          </Link>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-success" title="Ya tiene cobros: su factura sale de la cola de facturación, por orden de fecha.">
+                            Cobrada · factúrala desde la cola
+                          </span>
+                        )
+                      ) : (
+                      <InvoiceButton
+                        // El campus de la VENTA: con una empresa elegida arriba no hay un
+                        // proyecto en la cabecera y la proforma salía con un 400 (21/10).
+                        projectId={v.project_id ?? pid}
+                        leadId={v.lead_id}
+                        conversionId={v.conversion_id}
+                        items={[{ descripcion: v.producto_contratado || 'Servicio', cantidad: 1, precio_unitario: Number(v.importe_total) }]}
+                        onInvoiced={load}
+                      />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* LOS FILTROS, AQUI Y NO ARRIBA.
+
+          Estaban encima de las tarjetas y de la tabla de ventas sin factura,
+          asi que al bajar a la lista --donde se trabaja-- quedaban fuera de
+          pantalla. Lo resolvi duplicando el buscador, y Diego: «hay dos
+          buscadores, hay que dejar uno». Tenia razon: dos cuadros que hacen lo
+          mismo es peor que uno lejos.
+
+          Se mueve el bloque entero --buscador, sociedad, proyecto, estado,
+          fechas y atajos-- a donde se usa: pegado a la lista que filtra. */}
       <div className="bg-card border border-border rounded-md p-3 flex flex-wrap gap-2 items-center">
         <div className="relative flex-1 min-w-[200px]">
           <MagnifyingGlass size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -481,121 +649,15 @@ export default function InvoicesPage() {
               className="h-9 min-w-0 px-2 rounded-md border border-border bg-card text-sm max-sm:flex-1" />
           </span>
         </div>
+        {/* Los atajos van DESPUES de las casillas y no en su lugar: escribir dos
+            fechas sigue siendo posible para el caso raro, y para los cinco de
+            siempre ya no hace falta. */}
+        <RangoRapido
+          valor={{ from: filters.from, to: filters.to }}
+          alElegir={(r) => setFilters((f) => ({ ...f, from: r.from, to: r.to }))}
+          className="w-full sm:w-auto"
+        />
       </div>
-
-      {porSociedad && (
-        <div className="text-xs rounded-md border border-primary/30 bg-primary/5 text-primary px-3 py-2">
-          Mostrando facturas de <strong>{nombreSociedad(allIssuers.find((i) => String(i.id) === filterIssuer)) || 'la sociedad'}</strong>
-          {filterProject
-            ? <> · proyecto <strong>{sociedadProjects.find((p) => String(p.id) === filterProject)?.nombre}</strong>.</>
-            : <> entre <strong>todos sus proyectos</strong> (correlativo en orden). La columna <strong>Proyecto</strong> indica a quién pertenece cada factura.</>}
-        </div>
-      )}
-
-      {/* Cobros de Stripe sin asociar - tambien visibles aqui, no solo en Pagos Stripe.
-          Hasta asociarlos a un cliente NO generan factura. */}
-      {!esProformas && puedeFacturar && stripeSinAsociar.length > 0 && (
-        <div className="bg-red-50/70 dark:bg-red-950/20 border border-red-300 dark:border-red-900/50 rounded-lg overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-red-200 dark:border-red-900/40 flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <X size={15} weight="bold" className="text-red-600" />
-              <span className="font-semibold text-sm text-red-800 dark:text-red-300">Cobros de Stripe sin asociar</span>
-              <span className="text-[11px] text-muted-foreground">
-                &middot; {stripeSinAsociar.length} cobro{stripeSinAsociar.length !== 1 ? 's' : ''} sin cliente &mdash; <strong>no generan factura</strong> hasta asociarlos
-              </span>
-            </div>
-            <Link to="/accounting/pagos-stripe"
-              className="h-8 px-3 rounded-md bg-red-600 text-white text-[11px] font-semibold hover:bg-red-700 inline-flex items-center gap-1">
-              Asociar en Pagos Stripe &rarr;
-            </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
-              <tbody>
-                {stripeSinAsociar.slice(0, 8).map((p) => (
-                  <tr key={p.id} className="border-b border-red-100 dark:border-red-900/20 last:border-0">
-                    <td className="px-3 py-2 whitespace-nowrap">{fmtDate(p.stripe_created_at)}</td>
-                    <td className="px-3 py-2 font-medium">{p.customer_name || '—'}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{p.customer_email || '—'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold">{fmt(Number(p.amount))}</td>
-                    <td className="px-3 py-2 text-right">
-                      <Link to="/accounting/pagos-stripe" className="text-[11px] font-bold text-red-700 dark:text-red-400 hover:underline">
-                        NO ASOCIADO &middot; ASOCIAR
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {stripeSinAsociar.length > 8 && (
-              <div className="px-3 py-2 text-[11px] text-muted-foreground">y {stripeSinAsociar.length - 8} más…</div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {!porSociedad && !esProformas && puedeFacturar && ventasSinFactura.length > 0 && (
-        <div className="bg-amber-50/60 dark:bg-amber-950/10 border border-amber-200 dark:border-amber-900/40 rounded-lg overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-amber-200 dark:border-amber-900/40 flex items-center gap-2">
-            <Receipt size={15} weight="bold" className="text-amber-600" />
-            <span className="font-semibold text-sm">Ventas sin factura</span>
-            <span className="text-[11px] text-muted-foreground">· {ventasSinFactura.length} venta{ventasSinFactura.length !== 1 ? 's' : ''} registrada{ventasSinFactura.length !== 1 ? 's' : ''} sin factura emitida</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
-              <thead className="bg-amber-100/40 dark:bg-amber-950/20 border-b border-amber-200 dark:border-amber-900/40">
-                <tr>
-                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Fecha</th>
-                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Cliente</th>
-                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Producto</th>
-                  <th className="px-3 py-2 text-right text-xs text-muted-foreground">Importe</th>
-                  <th className="px-3 py-2 text-right text-xs text-muted-foreground">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ventasSinFactura.map((v) => (
-                  <tr key={v.conversion_id} className="border-b border-amber-100 dark:border-amber-900/20 last:border-0">
-                    <td className="px-3 py-2">{fmtDate(v.fecha_conversion)}</td>
-                    <td className="px-3 py-2 font-medium">{v.cliente_nombre}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{v.producto_contratado || '—'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold">{fmt(Number(v.importe_total))}</td>
-                    <td className="px-3 py-2 text-right">
-                      {Number(v.importe_pagado) > 0 ? (
-                        // Ya cobrada: su factura sale de la cola (por pago y en orden de fecha), no de
-                        // una proforma. Diego, 21/10: «todas las que salen en proforma ya están pagadas».
-                        // «Factúrala desde la cola» lleva a SU cobro en la cola (CRM#1043).
-                        v.primer_cobro_id ? (
-                          <Link
-                            to={`?cobro=${v.primer_cobro_id}${v.project_id ? `&campus=${v.project_id}` : ''}`}
-                            onClick={() => setTab('facturas')}
-                            className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
-                            title="Ya tiene cobros: su factura sale de la cola de facturación, por orden de fecha. Te lleva a ese cobro en la cola.">
-                            Cobrada · factúrala desde la cola →
-                          </Link>
-                        ) : (
-                          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400" title="Ya tiene cobros: su factura sale de la cola de facturación, por orden de fecha.">
-                            Cobrada · factúrala desde la cola
-                          </span>
-                        )
-                      ) : (
-                      <InvoiceButton
-                        // El campus de la VENTA: con una empresa elegida arriba no hay un
-                        // proyecto en la cabecera y la proforma salía con un 400 (21/10).
-                        projectId={v.project_id ?? pid}
-                        leadId={v.lead_id}
-                        conversionId={v.conversion_id}
-                        items={[{ descripcion: v.producto_contratado || 'Servicio', cantidad: 1, precio_unitario: Number(v.importe_total) }]}
-                        onInvoiced={load}
-                      />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
 
       <div className="bg-card border border-border rounded-lg overflow-x-auto">
         {loading ? (
@@ -604,10 +666,10 @@ export default function InvoicesPage() {
           <div className="p-12 text-center space-y-2">
             <Receipt size={32} className="text-muted-foreground mx-auto" weight="duotone" />
             <p className="font-semibold text-sm">{esAbonos ? 'Sin abonos todavía' : esProformas ? 'Sin proformas todavía' : 'Sin facturas todavía'}</p>
-            <p className="text-xs text-muted-foreground">{esAbonos ? 'Las facturas rectificativas (abono) que emitas aparecerán aquí.' : esProformas ? 'Genera una con “Nueva proforma”.' : 'Cuando emitas una factura desde una conversión aparecerá aquí.'}</p>
+            <p className="text-xs text-muted-foreground">{esAbonos ? 'Las facturas rectificativas (de abono) aparecerán aquí. Créalas con “Nuevo abono”.' : esProformas ? 'Genera una con “Nueva proforma”.' : 'Cuando emitas una factura desde una conversión aparecerá aquí.'}</p>
           </div>
         ) : (
-          <table className="w-full text-[13px]">
+          <table className="tabla-cifras w-full text-[13px]">
             <thead className="bg-muted/50 border-y">
               <tr>
                 <th className="px-3 py-2 text-left text-xs text-muted-foreground">Código</th>
@@ -622,21 +684,21 @@ export default function InvoicesPage() {
             </thead>
             <tbody>
               {invoices.map((inv) => (
-                <tr key={inv.id} className={`border-b last:border-0 hover:bg-muted/30 ${inv.tipo === 'rectificativa' ? 'bg-rose-50/40 dark:bg-rose-950/10' : inv.tipo === 'proforma' ? 'bg-slate-50/60 dark:bg-slate-900/20' : ''}`}>
+                <tr key={inv.id} className={`border-b last:border-0 hover:bg-muted/30 ${inv.tipo === 'rectificativa' ? 'bg-destructive-soft/40' : inv.tipo === 'proforma' ? 'bg-muted/40' : ''}`}>
                   <td className="px-3 py-2 font-mono font-semibold">
                     {inv.codigo || <span className="text-muted-foreground italic">— sin numerar —</span>}
                     {inv.tipo === 'rectificativa' && (
-                      <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">ABONO</span>
+                      <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-destructive-soft text-destructive-soft-foreground">ABONO</span>
                     )}
                     {inv.tipo === 'proforma' && (
-                      <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">PROFORMA</span>
+                      <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">PROFORMA</span>
                     )}
                     {/* Origen del cobro: factura generada automáticamente por un pago Stripe */}
                     {inv.metodo_pago === 'tarjeta_stripe' && (
-                      <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700" title="Factura generada por un pago de Stripe">STRIPE</span>
+                      <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-info-soft text-info-soft-foreground" title="Factura generada por un pago de Stripe">STRIPE</span>
                     )}
                     {inv.moneda && inv.moneda !== 'EUR' && (
-                      <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" title="Factura en moneda extranjera">{inv.moneda}</span>
+                      <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-warning-soft text-warning-soft-foreground" title="Factura en moneda extranjera">{inv.moneda}</span>
                     )}
                     {inv.rectifica_codigo && (
                       <div className="text-[10px] text-muted-foreground font-normal">rectifica {inv.rectifica_codigo}</div>
@@ -662,11 +724,14 @@ export default function InvoicesPage() {
                       Diego: «veo esos pagos y no sé cuáles son cuotas o
                       compras». Sin esto, un día con 7 facturas y 3 ventas
                       parece un día de 7 ventas: una venta a plazos emite una
-                      factura por cada cobro.
+                      factura por cada cobro, así que en un mes cualquiera la
+                      mayoría de las filas NO son ventas de ese mes.
+
+                      La proforma no lleva etiqueta: ya dice lo que es.
                     */}
                     {inv.tipo !== 'proforma' && inv.clase === 'cuota' && (
                       <div className="mt-0.5">
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-info-soft text-info-soft-foreground"
                           title={inv.fecha_de_la_venta ? `Cuota de una venta del ${fmtDate(inv.fecha_de_la_venta)}` : 'Cuota de una venta anterior'}>
                           CUOTA
                         </span>
@@ -677,9 +742,9 @@ export default function InvoicesPage() {
                         )}
                       </div>
                     )}
-                    {/* La misma venta partida en varias facturas: no es una
+                    {/* La misma venta partida en varias facturas. No es una
                         venta nueva --contarla como tal daba 4 donde habia 3--
-                        ni es una cuota. */}
+                        ni es una cuota: es otro papel de lo mismo. */}
                     {/* Sin cobro propio, marcada como pagada, y la venta tiene
                         mas facturado que cobrado: el dinero de esta factura no
                         existe. Es la 2026/0102 de Flavia Gerez: 33 segundos
@@ -687,7 +752,7 @@ export default function InvoicesPage() {
                         Stripe. */}
                     {inv.tipo !== 'proforma' && inv.sospecha_duplicada && (
                       <div className="mt-0.5">
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-destructive-soft text-destructive-soft-foreground"
                           title="Marcada como pagada sin cobro propio, y la venta tiene más facturado que cobrado. Probablemente se emitió dos veces.">
                           ¿REPETIDA?
                         </span>
@@ -695,8 +760,8 @@ export default function InvoicesPage() {
                     )}
                     {inv.tipo !== 'proforma' && inv.clase === 'parte' && (
                       <div className="mt-0.5">
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                          title="Otra factura de una venta ya facturada. No cuenta como venta nueva.">
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+                          title="Otra factura de una venta ya facturada: la misma venta partida en varios papeles. No cuenta como venta nueva.">
                           MISMA VENTA
                         </span>
                         {inv.fecha_de_la_venta && (
@@ -708,7 +773,7 @@ export default function InvoicesPage() {
                     )}
                     {inv.tipo !== 'proforma' && inv.clase === 'venta' && (
                       <div className="mt-0.5">
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-success-soft text-success-soft-foreground"
                           title="Es la factura de una venta nueva">
                           VENTA
                         </span>
@@ -730,7 +795,7 @@ export default function InvoicesPage() {
                       columna Total no cuadraba con lo que suma la factura por
                       debajo: se leian dos cobros donde hay un cobro y una
                       devolucion. Mismo criterio que en el PDF. */}
-                  <td className={`px-3 py-2 text-right tabular-nums font-semibold ${Number(inv.total) < 0 ? 'text-rose-600' : ''}`}>
+                  <td className={`px-3 py-2 text-right tabular-nums font-semibold ${Number(inv.total) < 0 ? 'text-destructive' : ''}`}>
                     {inv.total_divisa != null && inv.moneda && inv.moneda !== 'EUR' ? (
                       <>
                         {fmtMoneda(Number(inv.total_divisa), inv.moneda)}
@@ -811,20 +876,20 @@ export default function InvoicesPage() {
                       {inv.estado === 'borrador' && can('facturas.edit') && (
                         <Link to={`nueva?editId=${inv.id}`}
                           title="Editar esta factura abierta"
-                          className="h-7 px-2 rounded border border-sky-300 text-sky-700 dark:text-sky-300 text-[11px] font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/30 inline-flex items-center gap-1">
+                          className="h-7 px-2 rounded border border-info/30 text-info-soft-foreground text-[11px] font-semibold hover:bg-info-soft inline-flex items-center gap-1">
                           <Gear size={11} weight="bold" /> Editar
                         </Link>
                       )}
                       {inv.estado === 'borrador' && (
                         <button onClick={() => setEmittingInv(inv)}
                           title="Validar los datos y emitir la factura (asigna número fiscal)"
-                          className="h-7 px-2 rounded bg-amber-500 text-white text-[11px] font-semibold hover:bg-amber-600 inline-flex items-center gap-1">
+                          className="h-7 px-2 rounded bg-warning text-warning-foreground text-[11px] font-semibold hover:bg-warning/90 inline-flex items-center gap-1">
                           <CheckCircle size={11} weight="bold" /> Validar y emitir
                         </button>
                       )}
                       {/* Corregir una factura YA emitida/pagada (IVA, datos, concepto) — admin.
                           Usa el MISMO panel completo que crear/editar (?editId). */}
-                      {inv.estado !== 'borrador' && inv.estado !== 'cancelada' && gestionaFacturas && (
+                      {inv.estado !== 'borrador' && inv.estado !== 'cancelada' && puedeCorregir && (
                         <Link to={`nueva?editId=${inv.id}`} data-recorrido="factura-editar"
                           title="Editar IVA, datos del cliente, concepto o fechas"
                           className="h-7 px-2 rounded border border-info/30 text-info-soft-foreground text-[11px] font-semibold hover:bg-info-soft inline-flex items-center gap-1">
@@ -834,7 +899,7 @@ export default function InvoicesPage() {
                       {inv.estado !== 'borrador' && inv.estado !== 'cancelada' && inv.tipo !== 'proforma' && invoiceFaltantes(inv).length > 0 && (
                         <button onClick={() => setEmittingInv(inv)}
                           title={`Para descargar/enviar debes rellenar: ${invoiceFaltantes(inv).join(', ')}`}
-                          className="h-7 px-2 rounded bg-amber-500 text-white text-[11px] font-semibold hover:bg-amber-600 inline-flex items-center gap-1">
+                          className="h-7 px-2 rounded bg-warning text-warning-foreground text-[11px] font-semibold hover:bg-warning/90 inline-flex items-center gap-1">
                           <CheckCircle size={11} weight="bold" /> Completar datos
                         </button>
                       )}
@@ -863,27 +928,28 @@ export default function InvoicesPage() {
                           title={inv.conversion_id
                             ? 'El cliente ya pagó: apunta el cobro en la venta y la proforma pasa a ser la factura'
                             : 'Asóciala antes a la venta del cliente (botón «Venta»): el cobro se apunta en la venta'}
-                          className="h-7 px-2 rounded border border-emerald-300 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed">
+                          className="h-7 px-2 rounded border border-success/30 text-success-soft-foreground text-[11px] font-semibold hover:bg-success-soft inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed">
                           <CheckCircle size={11} weight="bold" /> Cobrada
                         </button>
                       )}
-                      {inv.estado !== 'borrador' && inv.tipo !== 'rectificativa' && !inv.anulada_at && gestionaFacturas && (
+                      {inv.estado !== 'borrador' && inv.tipo !== 'rectificativa' && !inv.anulada_at && puedeCorregir && (
                         <button onClick={() => rectificar(inv)}
                           title="Crear factura rectificativa (de abono)"
-                          className="h-7 px-2 rounded border border-rose-300 text-[11px] text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1">
+                          className="h-7 px-2 rounded border border-destructive/40 text-[11px] text-destructive hover:bg-destructive-soft inline-flex items-center gap-1">
                           <ArrowCounterClockwise size={11} /> Abono
                         </button>
                       )}
                       {/* Asociar la factura a una venta del cliente — Opción B. */}
-                      {inv.estado !== 'cancelada' && gestionaFacturas && (
+                      {inv.estado !== 'cancelada' && puedeCorregir && (
                         <button onClick={() => setAsociarInv(inv)}
                           title="Asociar esta factura a una venta del cliente"
                           className="h-7 px-2 rounded border border-border text-[11px] hover:bg-muted inline-flex items-center gap-1">
                           <LinkSimple size={11} /> Venta
                         </button>
                       )}
-                      {/* Anular una emitida (ISEIE#478, gemela de CRM#793): con su motivo; sale su abono. */}
-                      {gestionaFacturas && esFacturaEmitida(inv) && inv.tipo !== 'rectificativa' && !inv.anulada_at && inv.estado !== 'cancelada' && (
+                      {/* Eliminar factura + liberar número (errores de carga). */}
+                      {/* Anular una emitida (CRM#793): con su motivo; sale su abono. */}
+                      {puedeCorregir && esFacturaEmitida(inv) && inv.tipo !== 'rectificativa' && !inv.anulada_at && inv.estado !== 'cancelada' && (
                         <button onClick={() => setAnularInv(inv)} data-recorrido="factura-anular"
                           title="Anular la factura indicando el motivo: queda apuntado quién y por qué, y sale su abono"
                           className="h-7 px-2 rounded border border-destructive/40 text-[11px] text-destructive hover:bg-destructive-soft inline-flex items-center gap-1">
@@ -904,7 +970,7 @@ export default function InvoicesPage() {
                       {puedeDevolverACola && devolverAColaEstado(inv) === 'no_es_la_ultima' && (
                         <span data-recorrido="factura-devolver-no-ultima" title={NO_ES_LA_ULTIMA}
                           className="text-[11px] text-muted-foreground inline-flex items-center gap-1 max-w-[16rem]">
-                          <Info size={11} className="shrink-0" /> No es la última de su serie: pide a administración que la anule.
+                          <Info size={11} className="shrink-0" /> No se puede devolver a la cola: no es la última de su serie.
                         </span>
                       )}
                       {/* Eliminar: borradores y proformas con «Anular y abonar»; una emitida, solo
@@ -912,7 +978,7 @@ export default function InvoicesPage() {
                           su serie. Lo normal con una emitida es anularla (sale su abono). */}
                       {inv.estado !== 'cancelada' && (esFacturaEmitida(inv)
                         ? puedeEliminarPorError && inv.tipo !== 'rectificativa' && !inv.anulada_at
-                        : gestionaFacturas) && (
+                        : puedeCorregir) && (
                         <button onClick={() => (esFacturaEmitida(inv) ? setEliminarErrorInv(inv) : setDeletingInv(inv))} data-recorrido="factura-eliminar"
                           title={esFacturaEmitida(inv) ? 'Eliminar: solo si se emitió por error (si no, «Anular»)' : inv.tipo === 'proforma' ? 'Eliminar la proforma' : 'Eliminar el borrador'}
                           className="h-7 px-2 rounded border border-destructive/40 text-[11px] text-destructive hover:bg-destructive-soft inline-flex items-center gap-1">
@@ -941,8 +1007,12 @@ export default function InvoicesPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <span className="text-muted-foreground tabular-nums">
             {totalFacturas <= PER_PAGE
-              ? `${totalFacturas} ${totalFacturas === 1 ? 'factura' : 'facturas'}`
+              ? `${totalFacturas} en la lista`
               : `${(page - 1) * PER_PAGE + 1}–${Math.min(page * PER_PAGE, totalFacturas)} de ${totalFacturas}`}
+            {/* #1391: la tarjeta «Total facturas» no cuenta los borradores y la
+                lista sí (decía «6» arriba y «7 facturas» abajo). Se dice. */}
+            {(stats?.borradores ?? 0) > 0 && !esProformas && !esAbonos
+              && ` · ${stats!.borradores} ${stats!.borradores === 1 ? 'borrador sin numerar, fuera' : 'borradores sin numerar, fuera'} del total`}
           </span>
           {totalFacturas > PER_PAGE && (
             <div className="flex items-center gap-2">
@@ -990,8 +1060,8 @@ export default function InvoicesPage() {
                 <div className="text-[11px] text-muted-foreground">Importe bruto: {fmt(Number(descargarInv.total))} — lo que pagó el alumno. Es la factura fiscal.</div>
               </button>
               <button onClick={() => { descargar(descargarInv, 'gestor'); setDescargarInv(null); }}
-                className="w-full text-left p-3 rounded-md border border-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/30">
-                <div className="text-sm font-semibold text-violet-700 dark:text-violet-300">Copia de gestión</div>
+                className="w-full text-left p-3 rounded-md border border-primary/30 hover:bg-primary/5">
+                <div className="text-sm font-semibold text-primary">Copia de gestión</div>
                 <div className="text-[11px] text-muted-foreground">Importe neto liquidado por Stripe (descontada su comisión). Uso interno.</div>
               </button>
             </div>
@@ -1020,7 +1090,7 @@ export default function InvoicesPage() {
       {eliminarErrorInv && (
         <EliminarPorErrorDialog invoice={eliminarErrorInv} onClose={() => setEliminarErrorInv(null)}
           onEliminada={() => { setEliminarErrorInv(null); load(); }}
-          onAnular={gestionaFacturas ? () => { setAnularInv(eliminarErrorInv); setEliminarErrorInv(null); } : undefined} />
+          onAnular={puedeCorregir ? () => { setAnularInv(eliminarErrorInv); setEliminarErrorInv(null); } : undefined} />
       )}
 
       {/* Confirmación de borrado de factura (libera el número). */}
@@ -1028,7 +1098,7 @@ export default function InvoicesPage() {
         <div className="fixed inset-0 z-[85] flex items-center justify-center p-4" onClick={() => !deleting && setDeletingInv(null)}>
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
           <div role="dialog" className="relative bg-card rounded-xl border border-border w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
-            <h3 className="font-semibold text-base mb-1 flex items-center gap-2 text-red-600"><Trash size={18} weight="bold" /> Eliminar factura</h3>
+            <h3 className="font-semibold text-base mb-1 flex items-center gap-2 text-destructive"><Trash size={18} weight="bold" /> Eliminar factura</h3>
             <p className="text-sm text-muted-foreground mb-4">
               Vas a eliminar <b>{deletingInv.tipo === 'proforma' ? 'la proforma' : 'la factura'} {deletingInv.codigo}</b> ({fmt(Number(deletingInv.total))}).
               Es {deletingInv.tipo === 'proforma' ? 'una proforma' : 'un borrador'}: no es una factura emitida, así que se puede borrar.
@@ -1048,7 +1118,7 @@ export default function InvoicesPage() {
                     toast({ title: 'Error', description: e?.data?.error || e?.message, variant: 'destructive' });
                   } finally { setDeleting(false); }
                 }}
-                className="h-9 px-4 rounded-md bg-red-600 text-white text-sm font-semibold hover:bg-red-700 inline-flex items-center gap-1.5 disabled:opacity-50">
+                className="h-9 px-4 rounded-md bg-destructive text-white text-sm font-semibold hover:bg-destructive/90 inline-flex items-center gap-1.5 disabled:opacity-50">
                 <Trash size={15} weight="bold" /> {deleting ? 'Eliminando…' : 'Eliminar'}
               </button>
             </div>
@@ -1076,7 +1146,7 @@ export default function InvoicesPage() {
                 </button>
               ))}
               {proyectosDeSociedad(socPrompt.id).length === 0 && (
-                <p className="text-xs text-amber-600">No tienes proyectos asignados en esta sociedad.</p>
+                <p className="text-xs text-warning">No tienes proyectos asignados en esta sociedad.</p>
               )}
             </div>
             <div className="flex justify-end">

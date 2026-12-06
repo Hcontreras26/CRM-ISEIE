@@ -8,9 +8,11 @@ interface Props {
   /** Ruta del vídeo relativa a public (sin la base). Ej: 'tutoriales/facturacion.mp4' */
   src?: string;
   title?: string;
+  /** Pequeño, como los «Ver cómo funciona» de al lado (#1391). */
+  compacto?: boolean;
 }
 
-export default function TutorialButton({ src = 'tutoriales/facturacion.mp4', title = 'Tutorial: Facturación' }: Props) {
+export default function TutorialButton({ src = 'tutoriales/facturacion.mp4', title = 'Tutorial: Facturación', compacto = false }: Props) {
   const [open, setOpen] = useState(false);
   const [min, setMin] = useState(false);
 
@@ -23,10 +25,12 @@ export default function TutorialButton({ src = 'tutoriales/facturacion.mp4', tit
       <button
         type="button"
         onClick={() => { setOpen(true); setMin(false); }}
-        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-border bg-card text-sm font-semibold hover:bg-muted"
+        className={compacto
+          ? 'inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border bg-card text-xs font-semibold hover:bg-muted'
+          : 'inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-border bg-card text-sm font-semibold hover:bg-muted'}
         title="Ver el tutorial en vídeo de esta sección"
       >
-        <GraduationCap size={15} weight="bold" /> Tutorial
+        <GraduationCap size={compacto ? 13 : 15} weight="bold" /> {compacto ? 'Vídeo tutorial' : 'Tutorial'}
       </button>
 
       {open && (
@@ -53,7 +57,7 @@ export default function TutorialButton({ src = 'tutoriales/facturacion.mp4', tit
               </button>
             )}
             <button onClick={() => setOpen(false)} title="Cerrar" aria-label="Cerrar"
-              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-red-600">
+              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-destructive">
               <X size={14} weight="bold" />
             </button>
           </div>

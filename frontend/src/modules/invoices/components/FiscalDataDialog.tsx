@@ -235,14 +235,14 @@ export default function FiscalDataDialog({ projectId, leadId, conversionId, defa
                 {/* En el móvil cada concepto va en dos filas (la descripción arriba;
                     la cantidad y el precio debajo) en vez de estrujarse (#106). */}
                 {items.map((it, idx) => (
-                  <div key={idx} className="grid grid-cols-6 sm:grid-cols-12 gap-2 items-center">
+                  <div key={idx} className="grid grid-cols-6 sm:grid-cols-12 gap-fila items-center">
                     <input autoComplete="off" value={it.descripcion} onChange={(e) => setItems(items.map((x, i) => i === idx ? { ...x, descripcion: e.target.value } : x))}
                       placeholder="Descripción" aria-label={`Concepto ${idx + 1}`} className={`${inputClass} col-span-6 sm:col-span-7 min-w-0`} />
                     <input autoComplete="off" type="number" value={it.cantidad} onChange={(e) => setItems(items.map((x, i) => i === idx ? { ...x, cantidad: Number(e.target.value) } : x))}
                       placeholder="Cant" aria-label={`Cantidad del concepto ${idx + 1}`} className={`${inputClass} col-span-2 min-w-0`} />
                     <input autoComplete="off" type="number" step="0.01" value={it.precio_unitario} onChange={(e) => setItems(items.map((x, i) => i === idx ? { ...x, precio_unitario: Number(e.target.value) } : x))}
                       placeholder="€" aria-label={`Precio del concepto ${idx + 1}`} className={`${inputClass} col-span-3 sm:col-span-2 min-w-0`} />
-                    <button onClick={() => setItems(items.filter((_, i) => i !== idx))} className="col-span-1 text-muted-foreground hover:text-red-500 text-xs">×</button>
+                    <button onClick={() => setItems(items.filter((_, i) => i !== idx))} className="col-span-1 text-muted-foreground hover:text-destructive text-xs">×</button>
                   </div>
                 ))}
                 <button onClick={() => setItems([...items, { descripcion: '', cantidad: 1, precio_unitario: 0 }])}
@@ -286,7 +286,7 @@ export default function FiscalDataDialog({ projectId, leadId, conversionId, defa
 
         <div className="p-3 border-t border-border flex flex-wrap items-center justify-end gap-2 bg-muted/20">
           {!loading && faltanParaEmitir.length > 0 && (
-            <p role="status" className="mr-auto px-1 text-xs text-muted-foreground">
+            <p role="status" className="mr-auto px-1 text-secundario text-muted-foreground">
               Para {isProforma ? 'generarlo' : 'emitirla'}, falta en «Cliente»: {faltanParaEmitir.join(' · ')}.
             </p>
           )}
@@ -294,7 +294,7 @@ export default function FiscalDataDialog({ projectId, leadId, conversionId, defa
           {!isProforma && (
             <button onClick={() => save(true)} disabled={saving || !nombre.trim()}
               title="Guarda la factura como borrador (sin número fiscal) aunque falten datos; se completa y emite desde Facturación"
-              className="h-9 px-3 rounded-md border border-amber-400 text-amber-700 dark:text-amber-400 bg-card text-sm font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30 disabled:opacity-50">
+              className="h-9 px-3 rounded-md border border-warning text-warning-soft-foreground bg-card text-sm font-semibold hover:bg-warning-soft disabled:opacity-50">
               {saving ? '…' : 'Guardar borrador'}
             </button>
           )}
@@ -311,7 +311,7 @@ export default function FiscalDataDialog({ projectId, leadId, conversionId, defa
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="border border-border rounded-md p-3 space-y-2">
-      <p className="text-[10px] font-bold uppercase text-muted-foreground tracking-wider">{title}</p>
+      <p className="text-tabla uppercase text-muted-foreground">{title}</p>
       {children}
     </div>
   );

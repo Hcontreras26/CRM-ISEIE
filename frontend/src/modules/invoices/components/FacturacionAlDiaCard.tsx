@@ -54,7 +54,7 @@ function EstadoDatosFiscales({ d }: { d: ColaItem['datos_fiscales'] }) {
   if (!d) return null;
   const texto = textoDatosFiscales(d);
   if (!texto) return null;
-  const tono = necesitaPersona(d) ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground';
+  const tono = necesitaPersona(d) ? 'text-warning' : 'text-muted-foreground';
   return (
     <span className={`block whitespace-normal text-[10px] ${tono}`} title={d.detalle || d.motivo || undefined} data-recorrido="cola-datos-fiscales">
       {texto}
@@ -255,7 +255,7 @@ export default function FacturacionAlDiaCard({ projectId, titulo, ocultarSiVacia
       </div>
 
       {estado.pagos_sin_factura === 0 && (estado.proformas_pendientes?.length || 0) === 0 && (
-        <div className="mt-4 flex items-center gap-2 text-[12px] text-emerald-600 dark:text-emerald-400">
+        <div className="mt-4 flex items-center gap-2 text-[12px] text-success">
           <CheckCircle size={16} weight="fill" />
           Todo facturado: no queda ningún cobro por generar.
         </div>
@@ -271,7 +271,7 @@ export default function FacturacionAlDiaCard({ projectId, titulo, ocultarSiVacia
                 title={`${d.cobros} cobro${d.cobros === 1 ? '' : 's'} · ${fmt(d.importe)}`}
                 className={`text-[11px] px-2 py-1 rounded font-semibold tabular-nums ${
                   i === 0
-                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400'
+                    ? 'bg-success-soft text-success-soft-foreground'
                     : 'bg-muted text-muted-foreground'
                 }`}
               >
@@ -314,7 +314,7 @@ export default function FacturacionAlDiaCard({ projectId, titulo, ocultarSiVacia
                     className={`border-b border-border/50 last:border-0 ${
                       resaltado?.payment_id === c.payment_id
                         ? 'bg-primary/10 outline outline-2 outline-primary -outline-offset-2'
-                        : c.es_el_siguiente ? 'bg-emerald-50/60 dark:bg-emerald-950/10' : ''
+                        : c.es_el_siguiente ? 'bg-success-soft/60' : ''
                     }`}
                   >
                     <td className="px-2 py-1.5 text-muted-foreground whitespace-nowrap">{fecha(c.fecha)}</td>
@@ -387,12 +387,12 @@ export default function FacturacionAlDiaCard({ projectId, titulo, ocultarSiVacia
 
       {(estado.proformas_pendientes?.length || 0) > 0 && (
         <div className="mt-4 border-t border-border pt-4">
-          <h4 className="text-[11px] font-bold text-amber-600 dark:text-amber-400 mb-2">
+          <h4 className="text-[11px] font-bold text-warning mb-2">
             Proformas esperando visto bueno ({estado.proformas_pendientes!.length})
           </h4>
           <div className="space-y-1.5">
             {estado.proformas_pendientes!.map((pf) => (
-              <div key={pf.id} className="flex items-center justify-between gap-3 bg-amber-50/60 dark:bg-amber-950/10 rounded-md px-3 py-2">
+              <div key={pf.id} className="flex items-center justify-between gap-3 bg-warning-soft/60 rounded-md px-3 py-2">
                 <div className="min-w-0">
                   <p className="text-[12px] font-semibold truncate">{pf.cliente_nombre || 'Sin nombre'}</p>
                   <p className="text-[10px] text-muted-foreground">
