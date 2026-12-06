@@ -42,10 +42,8 @@ export async function deleteCategory(id: number) {
   return res.data;
 }
 
-// TODO: depende del modulo `woocommerce` no portado todavia. Cuando se porte,
-// reactivar las llamadas en CategoriesTreePage. Endpoints esperados:
-//   GET  /woocommerce/runs/current?projectId=:id
-//   POST /woocommerce/runs/start?projectId=:id
+// La importación de WooCommerce: GET /woocommerce/runs/current y POST /woocommerce/runs/start.
+// Las usan el Catálogo (botón «Sincronizar WC», gemela de CRM#1389) y el árbol de categorías.
 export interface WcRunStatus {
   id: number;
   status: 'running' | 'success' | 'error' | string;

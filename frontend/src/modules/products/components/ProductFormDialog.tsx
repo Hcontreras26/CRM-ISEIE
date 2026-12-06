@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { productSchema } from '../validation/product.schema';
-import { X, CurrencyEur, Image as ImageIcon, UploadSimple, Trash } from '@phosphor-icons/react';
+import { X, CurrencyEur, Image as ImageIcon, UploadSimple, Trash, Tag } from '@phosphor-icons/react';
 import Portal from '@/shared/components/ui/portal';
 import Select from '@/shared/components/ui/Select';
 import client from '@/shared/api/client';
@@ -15,6 +15,7 @@ import { avisoDeLoQueFalta, numerosMalEscritos, type Falta } from '@/shared/lib/
 import Field from '@/shared/components/ui/Field';
 import FilaCampos from '@/shared/components/ui/FilaCampos';
 import { inputClass } from '@/shared/lib/ui';
+import CascadaDeCategorias from '@/modules/product-categories/components/CascadaDeCategorias';
 
 // react-hook-form no siempre devuelve un string en `.message`: con campos que
 // son una unión o que pasan por `preprocess` puede venir el objeto de error
@@ -66,6 +67,11 @@ export default function ProductFormDialog({ open, onClose, product, onSubmit }: 
   const confirm = useConfirm();
   const [regimenes, setRegimenes] = useState<any[]>([]);
   const [regimenSel, setRegimenSel] = useState('');
+  // Categoría del producto, como en MultiCRM (gemela de CRM#1389): antes ISEIE
+  // no dejaba elegirla y solo la ponía la sincronización de WooCommerce.
+  const [categories, setCategories] = useState<any[]>([]);
+  const [categoriaSel, setCategoriaSel] = useState('');
+  const [subcategoriaSel, setSubcategoriaSel] = useState('');
   // Curso vendido sin desarrollar (gemela de CRM#843): al venderlo, el CRM crea
   // su «Curso pendiente», lo asigna al responsable y le avisa con la fecha límite.
   const [sinDesarrollar, setSinDesarrollar] = useState(false);
@@ -96,6 +102,10 @@ export default function ProductFormDialog({ open, onClose, product, onSubmit }: 
     if (!open || !activeProject?.id) return;
     (async () => {
       try {
+        const rc = await client.get(`/product-categories/project/${activeProject.id}`);
+        if (rc.success) setCategories(rc.data || []);
+      } catch {}
+      try {
         const rr = await client.get(`/invoices/regimenes?projectId=${activeProject.id}`);
         if (rr.success) setRegimenes(rr.data || []);
       } catch {}
@@ -110,6 +120,8 @@ export default function ProductFormDialog({ open, onClose, product, onSubmit }: 
   useEffect(() => {
     if (open) {
       setRegimenSel(product?.regimen_fiscal_id ? String(product.regimen_fiscal_id) : '');
+      setCategoriaSel(product?.categoria_id ? String(product.categoria_id) : '');
+      setSubcategoriaSel(product?.subcategoria_id ? String(product.subcategoria_id) : '');
       setSinDesarrollar(!!product?.sin_desarrollar);
       setResponsableSel(product?.responsable_desarrollo_id ? String(product.responsable_desarrollo_id) : '');
       setPlazoDias(product?.plazo_desarrollo_dias ? String(product.plazo_desarrollo_dias) : '');
@@ -219,6 +231,8 @@ export default function ProductFormDialog({ open, onClose, product, onSubmit }: 
     const payload = {
       ...data,
       precio: data.precio === '' || data.precio === null || Number.isNaN(data.precio) ? null : Number(data.precio),
+      categoria_id: categoriaSel ? Number(categoriaSel) : null,
+      subcategoria_id: subcategoriaSel ? Number(subcategoriaSel) : null,
       regimen_fiscal_id: regimenSel ? Number(regimenSel) : null,
       sin_desarrollar: sinDesarrollar,
       responsable_desarrollo_id: responsableSel ? Number(responsableSel) : null,
@@ -273,6 +287,38 @@ export default function ProductFormDialog({ open, onClose, product, onSubmit }: 
               className={`${inputClass} h-auto py-2 resize-none`}
             />
           </Field>
+
+          <div className="p-3 bg-muted/20 rounded-md border border-border space-y-3">
+            <div className="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
+              <Tag size={12} /> Categorización
+            </div>
+            {/* Igual que en MultiCRM: se escribe o se baja por el árbol, a
+                cualquier nivel. La ruta entera queda en `categoria_id`. */}
+            <CascadaDeCategorias
+              categorias={categories}
+              valor={categoriaSel ? Number(categoriaSel) : null}
+              onCambiar={(id: number | null) => {
+                setCategoriaSel(id ? String(id) : '');
+                // `subcategoria_id` es del modelo de dos niveles: se limpia al
+                // tocar la categoría, pero no si solo se edita otra cosa (no se
+                // tira lo que puso la sincronización de WooCommerce).
+                setSubcategoriaSel('');
+              }}
+            />
+            <Field label="Régimen fiscal (IVA)" htmlFor="producto-regimen"
+              hint="Déjalo por defecto salvo que el producto tenga un régimen fijo (p. ej. formación exenta de IVA).">
+              <Select<string>
+                id="producto-regimen"
+                value={regimenSel}
+                onChange={setRegimenSel}
+                options={[
+                  { value: '', label: 'Por defecto (según ubicación del cliente)' },
+                  ...regimenes.map((r: any) => ({ value: String(r.id), label: r.nombre })),
+                ]}
+                ariaLabel="Régimen fiscal"
+              />
+            </Field>
+          </div>
 
           {/* CRM-149: Imagen del producto */}
           <div className="p-3 bg-muted/20 rounded-md border border-border space-y-3">
@@ -369,50 +415,6 @@ export default function ProductFormDialog({ open, onClose, product, onSubmit }: 
             <Field label="Enlace de pago Stripe (opcional)" htmlFor="producto-stripe-link" error={textoError(errors.stripe_link)}>
               <input autoComplete="off" id="producto-stripe-link" {...register('stripe_link')} placeholder="https://buy.stripe.com/..." className={`${inputClass} font-mono`} />
             </Field>
-            <Field label="Régimen fiscal (IVA)" htmlFor="producto-regimen"
-              hint="Déjalo por defecto salvo que el producto tenga un régimen fijo (p. ej. formación exenta de IVA).">
-              <Select<string>
-                id="producto-regimen"
-                value={regimenSel}
-                onChange={setRegimenSel}
-                options={[
-                  { value: '', label: 'Por defecto (según ubicación del cliente)' },
-                  ...regimenes.map((r: any) => ({ value: String(r.id), label: r.nombre })),
-                ]}
-                ariaLabel="Régimen fiscal"
-              />
-            </Field>
-          </div>
-
-          {/* === Sin desarrollar (gemela de CRM#843): vender crea el «Curso pendiente» solo === */}
-          <div className="p-3 bg-muted/20 rounded-md border border-border space-y-3">
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" checked={sinDesarrollar} onChange={(e) => setSinDesarrollar(e.target.checked)} className="mt-0.5" />
-              <span>
-                <strong>Sin desarrollar</strong>
-                <span className="block text-xs text-muted-foreground">
-                  Se vende pero aún no está hecho. Al registrar una venta se crea su curso pendiente (o se suma la alumna) y se avisa al responsable con la fecha límite.
-                </span>
-              </span>
-            </label>
-            {sinDesarrollar && (
-              <FilaCampos columnas={2}>
-                <Field label="Responsable de desarrollarlo" htmlFor="producto-responsable-desarrollo">
-                  <select id="producto-responsable-desarrollo" value={responsableSel} onChange={(e) => setResponsableSel(e.target.value)} className={inputClass}>
-                    <option value="">Lo asigna administración tras la venta</option>
-                    {/* El que ya tiene siempre sale, aunque no esté en la lista del campus. */}
-                    {responsableSel && !responsables.some((t) => String(t.id) === responsableSel) && (
-                      <option value={responsableSel}>Responsable actual</option>
-                    )}
-                    {responsables.map((t) => <option key={t.id} value={String(t.id)}>{t.nombre}</option>)}
-                  </select>
-                </Field>
-                <Field label="Plazo para desarrollarlo (días)" htmlFor="producto-plazo-desarrollo">
-                  <input autoComplete="off" id="producto-plazo-desarrollo" value={plazoDias} onChange={(e) => setPlazoDias(e.target.value)}
-                    type="number" min="1" max="365" placeholder="en blanco: el de serie" className={inputClass} />
-                </Field>
-              </FilaCampos>
-            )}
           </div>
 
           {/* === Datos del programa (importados del scraper / WC) === */}
@@ -463,6 +465,37 @@ export default function ProductFormDialog({ open, onClose, product, onSubmit }: 
                 </strong>{' '}libres de {product.plazas_totales}.
                 {' '}Las ocupadas se cuentan de las ventas, no se escriben.
               </div>
+            )}
+          </div>
+
+          {/* === Sin desarrollar (gemela de CRM#843): vender crea el «Curso pendiente» solo === */}
+          <div className="p-3 bg-muted/20 rounded-md border border-border space-y-3">
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={sinDesarrollar} onChange={(e) => setSinDesarrollar(e.target.checked)} className="mt-0.5" />
+              <span>
+                <strong>Sin desarrollar</strong>
+                <span className="block text-xs text-muted-foreground">
+                  Se vende pero aún no está hecho. Al registrar una venta se crea su curso pendiente (o se suma la alumna) y se avisa al responsable con la fecha límite.
+                </span>
+              </span>
+            </label>
+            {sinDesarrollar && (
+              <FilaCampos columnas={2}>
+                <Field label="Responsable de desarrollarlo" htmlFor="producto-responsable-desarrollo">
+                  <select id="producto-responsable-desarrollo" value={responsableSel} onChange={(e) => setResponsableSel(e.target.value)} className={inputClass}>
+                    <option value="">Lo asigna administración tras la venta</option>
+                    {/* El que ya tiene siempre sale, aunque no esté en la lista del campus. */}
+                    {responsableSel && !responsables.some((t) => String(t.id) === responsableSel) && (
+                      <option value={responsableSel}>Responsable actual</option>
+                    )}
+                    {responsables.map((t) => <option key={t.id} value={String(t.id)}>{t.nombre}</option>)}
+                  </select>
+                </Field>
+                <Field label="Plazo para desarrollarlo (días)" htmlFor="producto-plazo-desarrollo">
+                  <input autoComplete="off" id="producto-plazo-desarrollo" value={plazoDias} onChange={(e) => setPlazoDias(e.target.value)}
+                    type="number" min="1" max="365" placeholder="en blanco: el de serie" className={inputClass} />
+                </Field>
+              </FilaCampos>
             )}
           </div>
 

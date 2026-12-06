@@ -1,7 +1,7 @@
 import usePermission from '@/shared/hooks/usePermission';
 import { useEffect, useState, useMemo } from 'react';
-// TODO: el hermano usa `useProject` desde `@/shared/hooks/useProject` (no existe en
-// CRM-ISEIE). Usamos `useProjectContext` del provider canonico de este repo.
+// MultiCRM usa `useProject` (`@/shared/hooks/useProject`), que aquí no existe:
+// se usa `useProjectContext`, el del provider de este repo.
 import { useProjectContext } from '@/contexts/ProjectContext';
 import {
   getTree,
@@ -67,7 +67,7 @@ function NodeRow({
   const [open, setOpen] = useState(depth < 2);
   const hasChildren = node.children.length > 0;
 
-  // Filtros: si este nodo no matchea pero algun descendiente si, aun lo mostramos
+  // Filtros: si este nodo no matchea pero algún descendiente sí, aún lo mostramos
   const matchesSelf =
     (!search || node.nombre.toLowerCase().includes(search.toLowerCase())) &&
     (!hideEmpty || node.productos_count > 0 || hasChildren) &&
@@ -110,7 +110,7 @@ function NodeRow({
         <div className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
           <button
             type="button"
-            title="Crear subcategoria"
+            title="Crear subcategoría"
             onClick={() => onCreate(node)}
             className="p-1 hover:bg-primary/10 rounded text-primary"
           >
@@ -188,7 +188,7 @@ function FormModal({
       <div className="bg-card border rounded-lg shadow-lg w-full max-w-md">
         <div className="flex items-center justify-between p-4 border-b">
           <h3 className="font-semibold">
-            {isEdit ? 'Editar categoria' : state.parent_id ? 'Nueva subcategoria' : 'Nueva categoria raiz'}
+            {isEdit ? 'Editar categoría' : state.parent_id ? 'Nueva subcategoría' : 'Nueva categoría raíz'}
           </h3>
           <button onClick={onCancel} className="p-1 hover:bg-muted rounded">
             <X size={18} />
@@ -224,7 +224,7 @@ function FormModal({
             disabled={!nombre.trim() || saving}
             className="px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded hover:opacity-90 disabled:opacity-50"
           >
-            {saving ? 'Guardando...' : isEdit ? 'Guardar' : 'Crear'}
+            {saving ? 'Guardando…' : isEdit ? 'Guardar' : 'Crear'}
           </button>
         </div>
       </div>
@@ -249,8 +249,6 @@ export default function CategoriesTreePage() {
   const [saving, setSaving] = useState(false);
 
   // Sync status (polling)
-  // TODO: depende del modulo `woocommerce` no portado todavia. Mientras no exista,
-  // el polling devolvera 404 y el banner permanecera oculto.
   const [sync, setSync] = useState<WcRunStatus | null>(null);
   const [syncStarting, setSyncStarting] = useState(false);
   const confirm = useConfirm();
@@ -265,7 +263,7 @@ export default function CategoriesTreePage() {
         const s = await getCurrentSyncStatus(activeProject!.id);
         if (cancel) return;
         setSync(s);
-        // Si termino (success/error) y antes estaba running, recargar arbol
+        // Si terminó (success/error) y antes estaba running, recargar árbol
         if (s && s.status !== 'running' && sync?.status === 'running') {
           await reload();
         }
@@ -299,7 +297,7 @@ export default function CategoriesTreePage() {
       setTree(data);
       setError(null);
     } catch (e) {
-      setError((e as Error).message || 'Error al cargar el arbol');
+      setError((e as Error).message || 'Error al cargar el árbol');
     } finally {
       setLoading(false);
     }
@@ -321,8 +319,8 @@ export default function CategoriesTreePage() {
   }
   async function handleDelete(node: CategoryNode) {
     const msg = node.children.length > 0
-      ? `"${node.nombre}" tiene ${node.children.length} subcategorias. Borrar de todas formas?`
-      : `Borrar "${node.nombre}"?`;
+      ? `"${node.nombre}" tiene ${node.children.length} subcategorías. ¿Borrar de todas formas?`
+      : `¿Borrar "${node.nombre}"?`;
     if (!(await confirm({ title: 'Borrar categoría', message: msg, tone: 'destructive', confirmLabel: 'Borrar' }))) return;
     try {
       await deleteCategory(node.id);
@@ -373,9 +371,9 @@ export default function CategoriesTreePage() {
         <div className="flex items-center gap-3">
           <Tree size={28} className="text-primary" />
           <div>
-            <h1 className="text-2xl font-semibold">Arbol de categorias</h1>
+            <h1 className="text-2xl font-semibold">Árbol de categorías</h1>
             <p className="text-sm text-muted-foreground">
-              Jerarquia N niveles. Pasa el raton sobre un nodo para ver acciones.
+              Jerarquía de N niveles. Pasa el ratón sobre un nodo para ver sus acciones.
             </p>
           </div>
         </div>
@@ -386,13 +384,13 @@ export default function CategoriesTreePage() {
             className="px-3 py-2 text-sm border rounded hover:bg-muted flex items-center gap-2 disabled:opacity-50"
           >
             <ArrowsClockwise size={16} className={sync?.status === 'running' ? 'animate-spin' : ''} />
-            {sync?.status === 'running' ? 'Sincronizando...' : 'Sincronizar WC'}
+            {sync?.status === 'running' ? 'Sincronizando…' : 'Sincronizar WC'}
           </button>
           <button
             onClick={openCreateRoot}
             className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:opacity-90 flex items-center gap-2"
           >
-            <Plus size={16} /> Categoria raiz
+            <Plus size={16} /> Categoría raíz
           </button>
         </div>
       </div>
@@ -410,20 +408,20 @@ export default function CategoriesTreePage() {
           <div className="flex-1">
             {sync.status === 'running' && (
               <span>
-                Sincronizacion en curso. <strong>{sync.elapsed_seconds}s</strong> transcurridos
-                {sync.total_fetched ? ` - ${sync.total_fetched} traidos / ${sync.total_created} nuevos / ${sync.total_updated} actualizados` : ''}
+                Sincronización en curso · <strong>{sync.elapsed_seconds}s</strong> transcurridos
+                {sync.total_fetched ? ` · ${sync.total_fetched} traídos / ${sync.total_created} nuevos / ${sync.total_updated} actualizados` : ''}
               </span>
             )}
             {sync.status === 'success' && (
               <span>
-                Ultima sync OK. <strong>{sync.total_fetched}</strong> productos
+                Última sync OK · <strong>{sync.total_fetched}</strong> productos
                 ({sync.total_created} nuevos, {sync.total_updated} actualizados, {sync.total_skipped} omitidos)
-                - {sync.elapsed_seconds}s - finalizo {new Date(sync.finished_at!).toLocaleTimeString()}
+                · {sync.elapsed_seconds}s · finalizó {new Date(sync.finished_at!).toLocaleTimeString('es-ES')}
               </span>
             )}
             {sync.status === 'error' && (
               <span>
-                Error en ultima sync: <strong>{sync.error_message || 'desconocido'}</strong>
+                Error en última sync: <strong>{sync.error_message || 'desconocido'}</strong>
               </span>
             )}
           </div>
@@ -438,7 +436,7 @@ export default function CategoriesTreePage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nombre..."
+            placeholder="Buscar por nombre…"
             className="flex-1 px-2 py-1 text-sm bg-transparent border-b focus:outline-none focus:border-primary"
           />
         </div>
@@ -447,10 +445,10 @@ export default function CategoriesTreePage() {
           onChange={(e) => setSourceFilter(e.target.value as SourceFilter)}
           className="px-3 py-1.5 text-sm border rounded bg-background"
         >
-          <option value="all">Todos los origenes</option>
+          <option value="all">Todos los orígenes</option>
           <option value="manual">Solo manuales</option>
           <option value="wc">Solo WC</option>
-          <option value="wp_menu">Solo del menu WP</option>
+          <option value="wp_menu">Solo del menú WP</option>
         </select>
         <label className="flex items-center gap-2 text-sm cursor-pointer">
           <input
@@ -458,11 +456,11 @@ export default function CategoriesTreePage() {
             checked={hideEmpty}
             onChange={(e) => setHideEmpty(e.target.checked)}
           />
-          Ocultar vacias
+          Ocultar vacías
         </label>
       </div>
 
-      {loading && <div className="text-muted-foreground">Cargando arbol...</div>}
+      {loading && <div className="text-muted-foreground">Cargando árbol…</div>}
 
       {error && (
         <div className="bg-destructive/10 text-destructive rounded p-3 text-sm">{error}</div>
@@ -470,7 +468,7 @@ export default function CategoriesTreePage() {
 
       {!loading && !error && tree.length === 0 && (
         <div className="bg-muted rounded p-8 text-center text-muted-foreground">
-          Sin categorias en este proyecto.
+          Sin categorías en este proyecto.
           <br />
           <button onClick={openCreateRoot} className="text-primary hover:underline mt-2 inline-block">
             Crear la primera
@@ -481,7 +479,7 @@ export default function CategoriesTreePage() {
       {!loading && tree.length > 0 && (
         <>
           <div className="text-xs text-muted-foreground mb-3">
-            <strong>{stats.total}</strong> categorias - <strong>{stats.productos}</strong> productos asignados
+            <strong>{stats.total}</strong> categorías · <strong>{stats.productos}</strong> productos asignados
           </div>
           <div className="border rounded-lg p-2 bg-card">
             {tree

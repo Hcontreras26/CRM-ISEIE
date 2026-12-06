@@ -9,9 +9,10 @@ import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-libra
   redondeo y otro foco) y la del Field; el régimen fiscal con su Field; y los
   avisos dicen en qué campo está el problema, en español.
 
-  En ISEIE el producto tiene UN enlace de pago (Stripe) y no la lista de
-  enlaces ni la cascada de categorías de MultiCRM: las pruebas de los enlaces
-  múltiples no aplican y aquí no están.
+  En ISEIE el producto tiene UN enlace de pago (Stripe), no la lista de
+  enlaces: las pruebas de los enlaces múltiples no aplican y aquí no están.
+  La cascada de categorías sí está desde la gemela de CRM#1389; como en
+  MultiCRM, aquí se quita (tiene sus propias pruebas).
 */
 
 const avisos = vi.hoisted(() => ({ toast: vi.fn() }));
@@ -21,6 +22,7 @@ vi.mock('@/shared/hooks/useDialogA11y', () => ({ useEscapeKey: () => {} }));
 vi.mock('@/shared/components/ui/useConfirm', () => ({ useConfirm: () => vi.fn().mockResolvedValue(true) }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProjectContext: () => ({ activeProject: { id: 1, producto_label: 'Curso' } }) }));
 vi.mock('@/shared/api/client', () => ({ default: { get: vi.fn().mockResolvedValue({ success: true, data: [] }) } }));
+vi.mock('@/modules/product-categories/components/CascadaDeCategorias', () => ({ default: () => null }));
 vi.mock('@/modules/products/api/products.api', () => ({
   uploadProductImage: vi.fn(), deleteProductImage: vi.fn(), getProductImageUrl: vi.fn(),
 }));

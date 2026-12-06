@@ -6,7 +6,9 @@ import EmptyState from '@/shared/components/ui/EmptyState';
 import SkeletonTable from '@/shared/components/ui/SkeletonTable';
 import { ShoppingBag, FloppyDisk, ArrowsClockwise, Eye } from '@phosphor-icons/react';
 import { toast } from '@/shared/hooks/useToast';
+import PasoAPaso, { Ruta } from '@/shared/components/ui/PasoAPaso';
 import WebsDelCatalogo from '../components/WebsDelCatalogo';
+import UltimaImportacion, { ESTADO_DE_IMPORTACION, type ImportacionEnCurso } from '../components/UltimaImportacion';
 
 type SourceStrategy = 'wc_only' | 'wc_plus_cpt' | 'wp_pages';
 type ScrapeStrategy = 'plain_text' | 'preserve_html';
@@ -43,8 +45,8 @@ interface WooForm {
   section_keywords: Record<string, string[]>;
 }
 
-// Defaults expandidos: cubre muchos disenos WP/Elementor habituales en
-// LATAM y Espana. Match case+accent insensitive contra el texto de <h2>.
+// Defaults expandidos: cubre muchos diseños WP/Elementor habituales en
+// LATAM y España. Match case+accent insensitive contra el texto de <h2>.
 const DEFAULT_SECTION_KEYWORDS: Record<string, string[]> = {
   presentacion: ['presentaci', 'introducci', 'sobre el curso', 'sobre el programa', 'acerca del', 'descripci'],
   objetivos: ['objetivo', 'metas', 'lograras', 'aprenderas', 'que vas a aprender', 'que aprenderas'],
@@ -96,7 +98,7 @@ interface CptSchema {
   acf_fields: Array<{ path: string; label: string; type: string; sample: string | null }>;
 }
 
-// Una fuente de mapping puede ser un string (path unico) o array de strings.
+// Una fuente de mapping puede ser un string (path único) o array de strings.
 type MappingSource = string | string[];
 
 interface WooPreview {
@@ -126,7 +128,7 @@ export default function WooCommercePage() {
   const [scrapePreview, setScrapePreview] = useState<any | null>(null);
   const [scrapingPreview, setScrapingPreview] = useState(false);
   const [runs, setRuns] = useState<WooRun[]>([]);
-  const [currentRun, setCurrentRun] = useState<any | null>(null);
+  const [currentRun, setCurrentRun] = useState<ImportacionEnCurso | null>(null);
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [previewData, setPreviewData] = useState<WooPreview | null>(null);
@@ -140,7 +142,7 @@ export default function WooCommercePage() {
     if (!activeProject?.id) return;
     setDiscovering(true);
     try {
-      // project_id va en el body, no solo en query (el schema Zod lo exige)
+      // project_id va en el body, no sólo en query (el schema Zod lo exige)
       await client.put('/woocommerce/credentials', { project_id: activeProject.id, ...form });
       const res = await client.post(`/woocommerce/auto-discover-cpts?projectId=${activeProject.id}`, { apply: true });
       if (res.success) {
@@ -200,28 +202,29 @@ export default function WooCommercePage() {
 
   useEffect(() => { load(); }, [load]);
 
-  // Polling de progreso en vivo cada 2s mientras haya un run en curso
+  // La última importación (gemela de CRM#1389, igual que MultiCRM): se
+  // pregunta al entrar y al pulsar «Importar ahora» y, solo mientras corre,
+  // cada 2 s. Al terminar se recarga el historial.
+  const pedirUltima = useCallback(async (): Promise<ImportacionEnCurso | null> => {
+    if (!activeProject?.id) return null;
+    try {
+      const r = await client.get(`/woocommerce/runs/current?projectId=${activeProject.id}`);
+      const run = r.success && r.data && !Array.isArray(r.data) && (r.data as ImportacionEnCurso).id ? (r.data as ImportacionEnCurso) : null;
+      setCurrentRun(run);
+      return run;
+    } catch { /* sin recuadro */ }
+    return null;
+  }, [activeProject?.id]);
+  useEffect(() => { pedirUltima(); }, [pedirUltima]);
+  const importacionEnCurso = currentRun?.status === 'running';
   useEffect(() => {
-    if (!activeProject?.id) return;
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const r = await client.get(`/woocommerce/runs/current?projectId=${activeProject.id}`);
-        if (!cancelled && r.success) {
-          const data = r.data as any;
-          setCurrentRun(data);
-          // Si terminó (status running pasó a otra cosa o llegó finished_at), recargo la tabla
-          if (data && data.finished_at && currentRun && !currentRun.finished_at) {
-            load();
-          }
-        }
-      } catch { /* silencio */ }
-    };
-    poll();
-    const isRunning = currentRun && !currentRun.finished_at;
-    const interval = setInterval(poll, isRunning ? 2000 : 10000);
-    return () => { cancelled = true; clearInterval(interval); };
-  }, [activeProject?.id, currentRun?.id, currentRun?.finished_at, load]);
+    if (!importacionEnCurso) return;
+    const t = setInterval(async () => {
+      const r = await pedirUltima();
+      if (r && r.status !== 'running') load();
+    }, 2000);
+    return () => clearInterval(t);
+  }, [importacionEnCurso, pedirUltima, load]);
 
   async function saveCreds(): Promise<void> {
     if (!activeProject?.id) return;
@@ -236,9 +239,10 @@ export default function WooCommercePage() {
     setImporting(true);
     try {
       await client.post(`/woocommerce/runs/start?projectId=${activeProject.id}`);
-      toast({ title: 'Import iniciado en background' });
+      toast({ title: 'Importación iniciada en segundo plano' });
       if (reloadTimeoutRef.current) clearTimeout(reloadTimeoutRef.current);
       reloadTimeoutRef.current = setTimeout(load, 3000);
+      pedirUltima();
     } catch (err: any) { toast({ title: 'Error', description: err?.data?.error, variant: 'destructive' }); }
     finally { setImporting(false); }
   }
@@ -257,7 +261,7 @@ export default function WooCommercePage() {
         setMapping(initial);
         const desc = customUrl
           ? `Previsualizando producto de: ${customUrl}`
-          : `${data.count} productos en la tienda. Configura el mapeo abajo y guardalo antes de importar.`;
+          : `${data.count} productos en la tienda. Configura el mapeo abajo y guárdalo antes de importar.`;
         toast({ title: 'Preview cargado', description: desc });
       }
     } catch (err: any) { toast({ title: 'Error', description: err?.data?.error, variant: 'destructive' }); }
@@ -268,7 +272,7 @@ export default function WooCommercePage() {
     setSavingMapping(true);
     try {
       await client.put(`/woocommerce/mapping?projectId=${activeProject.id}`, { field_mapping: mapping });
-      toast({ title: 'Mapeo guardado', description: 'Se aplicara en la proxima importacion' });
+      toast({ title: 'Mapeo guardado', description: 'Se aplicará en la próxima importación' });
       // Refrescar preview para ver mapped_preview con los cambios
       await preview();
     } catch (err: any) {
@@ -287,7 +291,7 @@ export default function WooCommercePage() {
       return next;
     });
   }
-  // Anade una fuente extra a un campo (resultado: array, se concatena con \n\n).
+  // Añade una fuente extra a un campo (resultado: array, se concatena con \n\n).
   function addMappingSource(crmField: string, sourcePath: string) {
     if (!sourcePath) return;
     setMapping((prev) => {
@@ -317,9 +321,24 @@ export default function WooCommercePage() {
 
       <div className="bg-card border border-border rounded-2xl p-5 w-full space-y-3">
         <h3 className="font-bold">Credenciales</h3>
+        <PasoAPaso
+          id="woocommerce"
+          abiertoAlEmpezar={!creds}
+          que={<>La conexión con la tienda WooCommerce de este campus, para traer sus cursos al catálogo del CRM sin copiarlos a mano. Solo lee la tienda: no cambia nada en ella.</>}
+          pasos={[
+            <>En el primer campo, la dirección de la tienda: la de la web, con <code>https://</code> y sin nada detrás (por ejemplo <code>https://tu-tienda.com</code>).</>,
+            <>En el WordPress de la tienda, con un usuario administrador: <Ruta>WooCommerce › Ajustes › Avanzado › API REST › Añadir clave</Ruta>. Descripción «CRM», usuario el tuyo y permisos <Ruta>Lectura</Ruta>. Pulsa <Ruta>Generar clave API</Ruta>.</>,
+            <>Copia la <Ruta>Clave de cliente</Ruta> (empieza por <code>ck_</code>) en «Consumer key» y la <Ruta>Clave secreta de cliente</Ruta> (<code>cs_</code>) en «Consumer secret». La secreta solo se ve en ese momento.</>,
+            <>Elige la <Ruta>Divisa por defecto</Ruta> de los precios de la tienda y, si quieres que se mantenga al día sola, marca <Ruta>Sincronización automática</Ruta>.</>,
+            <>Solo si los cursos están en tipos de entrada propios o en campos de ACF (cursos, másteres, diplomados…): en el WordPress, <Ruta>Usuarios › Perfil › Contraseñas de aplicación</Ruta>, escribe «CRM» y pulsa <Ruta>Añadir nueva contraseña de aplicación</Ruta>. Pon aquí ese usuario y la contraseña generada, y en <Ruta>Estrategia de origen</Ruta> elige «WC + Custom Post Types». Si la web no tiene tienda y los cursos son páginas de WordPress, elige «Páginas WordPress» y rellena los datos que pide.</>,
+            <>Pulsa <Ruta>Guardar</Ruta>.</>,
+          ]}
+          alGuardar={<>Las claves se guardan cifradas y la secreta no vuelve a enseñarse (al editar, déjala vacía para mantenerla). Con la sincronización automática, el servidor mira la tienda cada tantos minutos e importa si cambia el número de productos.</>}
+          comprobar={<>En <Ruta>Importar productos</Ruta>, pulsa <Ruta>Preview primer producto</Ruta>: si sale un curso de la tienda con su nombre y su precio, la conexión va. Revisa el mapeo de campos, guárdalo y pulsa <Ruta>Importar ahora</Ruta>; los cursos aparecen en Productos.</>}
+        />
         <input value={form.store_url} onChange={e => setForm({ ...form, store_url: e.target.value })} placeholder="https://tu-tienda.com" className="w-full h-10 px-3 rounded-lg border border-border bg-muted/30 text-sm" />
         <input value={form.consumer_key} onChange={e => setForm({ ...form, consumer_key: e.target.value })} placeholder="Consumer key (ck_...)" className="w-full h-10 px-3 rounded-lg border border-border bg-muted/30 text-sm font-mono text-xs" />
-        <input value={form.consumer_secret} onChange={e => setForm({ ...form, consumer_secret: e.target.value })} type="password" placeholder={creds ? '(sin cambios - dejar vacio para mantener)' : 'Consumer secret (cs_...)'} className="w-full h-10 px-3 rounded-lg border border-border bg-muted/30 text-sm font-mono text-xs" />
+        <input value={form.consumer_secret} onChange={e => setForm({ ...form, consumer_secret: e.target.value })} type="password" placeholder={creds ? '(sin cambios — dejar vacío para mantener)' : 'Consumer secret (cs_...)'} className="w-full h-10 px-3 rounded-lg border border-border bg-muted/30 text-sm font-mono text-xs" />
 
         <label className="block text-xs">
           <span className="font-bold uppercase text-muted-foreground">Divisa por defecto</span>
@@ -331,14 +350,14 @@ export default function WooCommercePage() {
             {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <p className="text-xs text-muted-foreground mt-1">
-            Se aplicara a TODOS los productos importados de esta tienda. WooCommerce no expone la moneda por producto en su API estandar.
+            Se aplicará a TODOS los productos importados de esta tienda. WooCommerce no expone la moneda por producto en su API estándar.
           </p>
         </label>
 
         <div className="pt-3 border-t border-border space-y-2">
           <label className="flex items-center gap-2 text-sm cursor-pointer">
             <input type="checkbox" checked={form.auto_sync_enabled} onChange={e => setForm({ ...form, auto_sync_enabled: e.target.checked })} />
-            <strong>Sincronizacion automatica</strong>
+            <strong>Sincronización automática</strong>
           </label>
           {form.auto_sync_enabled && (
             <label className="block text-xs">
@@ -346,7 +365,7 @@ export default function WooCommercePage() {
               <input type="number" min="5" max="1440" value={form.sync_interval_minutes} onChange={e => setForm({ ...form, sync_interval_minutes: Number(e.target.value) })} className="mt-1 w-32 h-9 px-3 rounded-lg border border-border bg-muted/30 text-sm" />
             </label>
           )}
-          <p className="text-xs text-muted-foreground">{form.auto_sync_enabled ? `El servidor revisa cada ${form.sync_interval_minutes} min y solo importa si cambia la cantidad de productos en WC.` : 'Sin auto-sync: deberas pulsar "Importar ahora" manualmente.'}</p>
+          <p className="text-xs text-muted-foreground">{form.auto_sync_enabled ? `El servidor revisa cada ${form.sync_interval_minutes} min y solo importa si cambia la cantidad de productos en WC.` : 'Sin auto-sync: deberás pulsar "Importar ahora" manualmente.'}</p>
         </div>
 
         <div className="pt-3 border-t border-border space-y-2">
@@ -361,7 +380,7 @@ export default function WooCommercePage() {
             value={form.wp_app_password}
             onChange={e => setForm({ ...form, wp_app_password: e.target.value })}
             type="password"
-            placeholder={creds?.wp_user ? '(sin cambios - dejar vacio para mantener)' : 'Application Password de WP'}
+            placeholder={creds?.wp_user ? '(sin cambios — dejar vacío para mantener)' : 'Application Password de WP'}
             className="w-full h-10 px-3 rounded-lg border border-border bg-muted/30 text-sm font-mono text-xs"
           />
 
@@ -373,7 +392,7 @@ export default function WooCommercePage() {
               className="mt-1 w-full h-9 px-3 rounded-lg border border-border bg-muted/30 text-sm"
             >
               <option value="wc_only">Solo WooCommerce ( /wc/v3/products )</option>
-              <option value="wc_plus_cpt">WC + Custom Post Types (cursos, masters, diplomados...)</option>
+              <option value="wc_plus_cpt">WC + Custom Post Types (cursos, masters, diplomados…)</option>
               <option value="wp_pages">Páginas WordPress (sin WC, ej. ISEIE — /wp/v2/pages?parent=N)</option>
             </select>
             {form.source_strategy === 'wp_pages' && (
@@ -391,26 +410,26 @@ export default function WooCommercePage() {
               disabled={discovering}
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-primary/30 bg-primary/5 hover:bg-primary/10 text-primary text-xs font-semibold disabled:opacity-50"
             >
-              {discovering ? 'Detectando...' : 'Auto-detectar CPTs'}
+              {discovering ? 'Detectando…' : 'Auto-detectar CPTs'}
             </button>
             <p className="text-[10px] text-muted-foreground mt-1">
-              Llama a <code>/wp-json/wp/v2/types</code> con las credenciales WP de arriba, descubre los CPTs custom con ACF (cursos, masters...) y los configura solo.
+              Llama a <code>/wp-json/wp/v2/types</code> con las credenciales WP de arriba, descubre los CPTs custom con ACF (cursos, masters…) y los configura solo.
               Requiere wp_user + wp_app_password.
             </p>
             {discoverResult && (
-              <div className={`mt-2 p-2.5 rounded-md text-xs ${discoverResult.applied ? 'bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800' : 'bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800'}`}>
+              <div className={`mt-2 p-2.5 rounded-md text-xs ${discoverResult.applied ? 'bg-success-soft border border-success/30' : 'bg-info-soft border border-info/30'}`}>
                 <p className="font-semibold mb-1">
                   {discoverResult.applied ? 'Aplicado' : 'Detectados'}: {discoverResult.recommended_slugs.length} CPT(s)
                 </p>
                 <ul className="space-y-0.5 ml-3">
                   {discoverResult.detected.map((d: any) => (
                     <li key={d.slug}>
-                      <code className="font-mono">{d.slug}</code> - {d.acf_fields_count} campos ACF - ej. <em>{d.sample_title?.slice(0,50)}</em>
+                      <code className="font-mono">{d.slug}</code> · {d.acf_fields_count} campos ACF · ej. <em>{d.sample_title?.slice(0,50)}</em>
                     </li>
                   ))}
                 </ul>
                 {discoverResult.cpt_sync_enabled && (
-                  <p className="mt-1.5 text-[10px] italic">Detectado: el WC vincula productos a CPT via <code>_cpt_sync_source_id</code>.</p>
+                  <p className="mt-1.5 text-[10px] italic">Detectado: el WC vincula productos a CPT vía <code>_cpt_sync_source_id</code>.</p>
                 )}
               </div>
             )}
@@ -418,7 +437,7 @@ export default function WooCommercePage() {
 
           {form.source_strategy === 'wc_plus_cpt' && (
             <label className="block text-xs">
-              <span className="font-bold uppercase text-muted-foreground">CPT endpoints (uno por linea - sin /wp/v2/)</span>
+              <span className="font-bold uppercase text-muted-foreground">CPT endpoints (uno por línea — sin /wp/v2/)</span>
               <textarea
                 value={form.cpt_endpoints.join('\n')}
                 onChange={e => setForm({ ...form, cpt_endpoints: e.target.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) })}
@@ -426,7 +445,7 @@ export default function WooCommercePage() {
                 rows={4}
                 className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-muted/30 text-sm font-mono"
               />
-              <p className="text-[10px] text-muted-foreground mt-1">Se llamara a {`{store_url}`}/wp-json/wp/v2/{`{slug}`} con el WP user/App Password.</p>
+              <p className="text-[10px] text-muted-foreground mt-1">Se llamará a {`{store_url}`}/wp-json/wp/v2/{`{slug}`} con el WP user/App Password.</p>
             </label>
           )}
 
@@ -456,13 +475,13 @@ export default function WooCommercePage() {
               onChange={e => setForm({ ...form, scraper_enabled: e.target.checked })}
             />
             <strong>Scraper HTML del permalink</strong>
-            <span className="text-[10px] text-muted-foreground">- extrae presentacion, modulos, FAQs, etc. de cada producto</span>
+            <span className="text-[10px] text-muted-foreground">— extrae presentación, módulos, FAQs, etc. de cada producto</span>
           </label>
 
           {form.scraper_enabled && (
             <>
               <label className="block text-xs">
-                <span className="font-bold uppercase text-muted-foreground">Formato extraido</span>
+                <span className="font-bold uppercase text-muted-foreground">Formato extraído</span>
                 <select
                   value={form.scrape_strategy}
                   onChange={e => setForm({ ...form, scrape_strategy: e.target.value as ScrapeStrategy })}
@@ -474,7 +493,7 @@ export default function WooCommercePage() {
               </label>
 
               <details className="text-xs">
-                <summary className="cursor-pointer font-semibold">Keywords por seccion (clic para editar)</summary>
+                <summary className="cursor-pointer font-semibold">Keywords por sección (clic para editar)</summary>
                 <div className="mt-2 space-y-2 max-h-80 overflow-auto p-2 bg-muted/30 rounded">
                   {Object.keys(form.section_keywords).map((key) => (
                     <div key={key} className="grid grid-cols-[140px_1fr] gap-2 items-start">
@@ -490,14 +509,14 @@ export default function WooCommercePage() {
                     </div>
                   ))}
                   <p className="text-[10px] text-muted-foreground pt-1">
-                    Los keywords se buscan en los &lt;h2&gt; del HTML publico del producto (case + acento insensitive). Orden = prioridad.
+                    Los keywords se buscan en los &lt;h2&gt; del HTML público del producto (case + acento insensitive). Orden = prioridad.
                   </p>
                 </div>
               </details>
 
               {/* Test URL */}
-              <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200">
-                <p className="text-[11px] font-bold text-amber-900 dark:text-amber-300 uppercase mb-1">Probar scraper en una URL</p>
+              <div className="p-3 rounded-lg bg-warning-soft border border-warning/30">
+                <p className="text-[11px] font-bold text-warning-soft-foreground uppercase mb-1">Probar scraper en una URL</p>
                 <div className="flex gap-2">
                   <input
                     value={testUrl}
@@ -519,38 +538,38 @@ export default function WooCommercePage() {
                       } finally { setScrapingPreview(false); }
                     }}
                     disabled={scrapingPreview}
-                    className="h-9 px-3 rounded bg-amber-600 text-white text-xs font-bold disabled:opacity-50"
+                    className="h-9 px-3 rounded bg-warning text-warning-foreground text-xs font-bold disabled:opacity-50"
                   >
-                    {scrapingPreview ? '...' : 'Probar'}
+                    {scrapingPreview ? '…' : 'Probar'}
                   </button>
                 </div>
                 {scrapePreview && (
                   <div className="mt-2 text-[11px] space-y-1 max-h-96 overflow-auto">
-                    <div><strong>Titulo:</strong> {scrapePreview.titulo || <em>-</em>}</div>
+                    <div><strong>Título:</strong> {scrapePreview.titulo || <em>—</em>}</div>
                     {scrapePreview.meta_box && Object.keys(scrapePreview.meta_box).length > 0 && (
                       <div>
                         <strong>Meta box:</strong>
                         <ul className="ml-3 list-disc">
                           {Object.entries(scrapePreview.meta_box).map(([k, v]: [string, any]) => (
-                            <li key={k}><code className="text-[10px]">{k}</code>: {v.text}{v.value != null && <> - valor=<code>{v.value}</code></>}{v.unit && <> - unidad=<code>{v.unit}</code></>}{v.iso_date && <> - ISO=<code>{v.iso_date}</code></>}</li>
+                            <li key={k}><code className="text-[10px]">{k}</code>: {v.text}{v.value != null && <> · valor=<code>{v.value}</code></>}{v.unit && <> · unidad=<code>{v.unit}</code></>}{v.iso_date && <> · ISO=<code>{v.iso_date}</code></>}</li>
                           ))}
                         </ul>
                       </div>
                     )}
                     {scrapePreview.sections && Object.keys(scrapePreview.sections).length > 0 && (
                       <div>
-                        <strong>Secciones extraidas:</strong>
+                        <strong>Secciones extraídas:</strong>
                         <ul className="ml-3 list-disc">
                           {Object.entries(scrapePreview.sections).map(([k, v]: [string, any]) => (
                             <li key={k}>
-                              <code className="text-[10px]">{k}</code> - {String(v).length} chars
-                              <div className="text-muted-foreground italic text-[10px] line-clamp-2">{String(v).slice(0, 200)}...</div>
+                              <code className="text-[10px]">{k}</code> · {String(v).length} chars
+                              <div className="text-muted-foreground italic text-[10px] line-clamp-2">{String(v).slice(0, 200)}…</div>
                             </li>
                           ))}
                         </ul>
                       </div>
                     )}
-                    {scrapePreview.error && <div className="text-red-600">Error: {scrapePreview.error}</div>}
+                    {scrapePreview.error && <div className="text-destructive">Error: {scrapePreview.error}</div>}
                   </div>
                 )}
               </div>
@@ -576,60 +595,23 @@ export default function WooCommercePage() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Pulsa <strong>Preview</strong> para ver como viene un producto desde WC + lo extraido por el scraper, y elegir que va a cada campo del CRM.
+            Pulsa <strong>Preview</strong> para ver cómo viene un producto desde WC + lo extraído por el scraper, y elegir qué va a cada campo del CRM.
           </p>
 
-          {/* Banner de progreso en vivo */}
-          {currentRun && (
-            <div className={`rounded-lg border p-3 text-xs ${
-              currentRun.status === 'running' ? 'bg-blue-50 border-blue-300 dark:bg-blue-950/30 dark:border-blue-800' :
-              currentRun.status === 'success' ? 'bg-green-50 border-green-300 dark:bg-green-950/30 dark:border-green-800' :
-              currentRun.status === 'error' ? 'bg-red-50 border-red-300 dark:bg-red-950/30 dark:border-red-800' :
-              'bg-muted border-border'
-            }`}>
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  {currentRun.status === 'running' && (
-                    <span className="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-                  )}
-                  <strong className="capitalize">{currentRun.status}</strong>
-                  <span className="text-muted-foreground">
-                    · Inicio: {new Date(currentRun.started_at).toLocaleTimeString('es-ES')}
-                  </span>
-                  <span className="text-muted-foreground">
-                    · {currentRun.elapsed_seconds}s
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span>Traidos: <strong>{currentRun.total_fetched || 0}</strong></span>
-                  <span className="text-green-700 dark:text-green-400">Creados: <strong>{currentRun.total_created || 0}</strong></span>
-                  <span className="text-blue-700 dark:text-blue-400">Actualizados: <strong>{currentRun.total_updated || 0}</strong></span>
-                  <span className="text-muted-foreground">Saltados: <strong>{currentRun.total_skipped || 0}</strong></span>
-                </div>
-              </div>
-              {currentRun.error_message && (
-                <p className="mt-2 text-red-700 dark:text-red-400 font-mono">{currentRun.error_message}</p>
-              )}
-              {currentRun.status === 'running' && (
-                <p className="mt-1 text-muted-foreground">
-                  Actualizando cada 2s automaticamente. No cierres la pagina o sigue navegando — el import corre en background.
-                </p>
-              )}
-            </div>
-          )}
+          {currentRun && <UltimaImportacion run={currentRun} />}
 
-          {/* Input URL para previsualizar un producto especifico */}
+          {/* Input URL para previsualizar un producto específico */}
           <div className="flex gap-2 items-center pt-2 border-t border-border">
             <input
               value={previewUrl}
               onChange={(e) => setPreviewUrl(e.target.value)}
-              placeholder="O pega la URL de un producto/master concreto para previsualizar ese..."
+              placeholder="O pega la URL de un producto/máster concreto para previsualizar ese..."
               className="flex-1 h-9 px-3 rounded-md border border-border bg-muted/30 text-xs"
             />
             <button
               onClick={() => preview(previewUrl)}
               disabled={!previewUrl}
-              className="h-9 px-4 rounded-md bg-amber-600 text-white text-xs font-bold disabled:opacity-50"
+              className="h-9 px-4 rounded-md bg-warning text-warning-foreground text-xs font-bold disabled:opacity-50"
             >
               Previsualizar esa URL
             </button>
@@ -642,9 +624,9 @@ export default function WooCommercePage() {
         <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
-              <h3 className="font-bold">Mapeo de campos WC - CRM</h3>
+              <h3 className="font-bold">Mapeo de campos WC → CRM</h3>
               <p className="text-xs text-muted-foreground mt-1">
-                {previewData.count} productos detectados - Configura que campo de WC va a cada campo del CRM y guarda antes de importar.
+                {previewData.count} productos detectados · Configura qué campo de WC va a cada campo del CRM y guarda antes de importar.
               </p>
             </div>
             <button
@@ -652,17 +634,17 @@ export default function WooCommercePage() {
               disabled={savingMapping}
               className="flex items-center gap-1 px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold disabled:opacity-50"
             >
-              <FloppyDisk size={14} weight="bold" /> {savingMapping ? 'Guardando...' : 'Guardar mapeo'}
+              <FloppyDisk size={14} weight="bold" /> {savingMapping ? 'Guardando…' : 'Guardar mapeo'}
             </button>
           </div>
 
           {previewData.scraped && previewData.scraped.url_used && (
-            <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 text-xs">
-              <div className="font-bold text-blue-900 dark:text-blue-300 uppercase mb-1">SEO page detectada (recomendada para url_info)</div>
-              <code className="text-blue-700 dark:text-blue-300 break-all">{previewData.scraped.url_used}</code>
-              <p className="mt-1 text-blue-700/80 dark:text-blue-300/80">
-                Para que el CRM use ESTE link en vez del de WC (que tiene sufijo numerico tipo <code>-2105-2</code>),
-                mapea <strong>URL de la landing</strong> a <code className="bg-blue-100 dark:bg-blue-900/40 px-1 rounded">scraper.url_used</code>.
+            <div className="p-3 rounded-lg bg-info-soft border border-info/30 text-xs">
+              <div className="font-bold text-info-soft-foreground uppercase mb-1">SEO page detectada (recomendada para url_info)</div>
+              <code className="text-info break-all">{previewData.scraped.url_used}</code>
+              <p className="mt-1 text-info/80">
+                Para que el CRM use ESTE link en vez del de WC (que tiene sufijo numérico tipo <code>-2105-2</code>),
+                mapea <strong>URL de la landing</strong> a <code className="bg-info-soft px-1 rounded">scraper.url_used</code>.
               </p>
             </div>
           )}
@@ -682,7 +664,7 @@ export default function WooCommercePage() {
                       <div key={target.key} className="grid grid-cols-1 md:grid-cols-[180px_1fr_200px] gap-2 items-start text-xs">
                         <label className="font-medium flex items-center gap-1 pt-2">
                           {target.label}
-                          {target.required && <span className="text-red-500">*</span>}
+                          {target.required && <span className="text-destructive">*</span>}
                           <span className="text-muted-foreground font-mono ml-1">({target.key})</span>
                         </label>
                         <div className="space-y-1.5">
@@ -695,7 +677,7 @@ export default function WooCommercePage() {
                                     className="hover:bg-primary/20 rounded p-0.5" title="Quitar esta fuente">x</button>
                                 </span>
                               ))}
-                              <span className="text-[10px] text-muted-foreground italic self-center">se concatenan con doble salto de linea</span>
+                              <span className="text-[10px] text-muted-foreground italic self-center">se concatenan con doble salto de línea</span>
                             </div>
                           )}
                         <select
@@ -707,27 +689,27 @@ export default function WooCommercePage() {
                           }}
                           className="h-9 px-2 rounded-md border border-border bg-muted/30 text-xs"
                         >
-                          <option value="">- No mapear -</option>
+                          <option value="">— No mapear —</option>
                           <optgroup label="Producto WC (JSON)">
                             {previewData.schema!.filter(s => s.type !== 'object' && s.type !== 'array').map((s) => (
                               <option key={s.path} value={s.path}>{s.path} ({s.type})</option>
                             ))}
                           </optgroup>
                           {previewData.scraped && (
-                            <optgroup label="Scraper - meta global (URL SEO, titulo, imagen)">
+                            <optgroup label="Scraper · meta global (URL SEO, título, imagen)">
                               {previewData.scraped.url_used && (
                                 <option value="scraper.url_used">
-                                  scraper.url_used - {previewData.scraped.url_used.slice(0, 70)}
+                                  scraper.url_used → {previewData.scraped.url_used.slice(0, 70)}
                                 </option>
                               )}
                               {previewData.scraped.titulo && (
                                 <option value="scraper.titulo">
-                                  scraper.titulo - {previewData.scraped.titulo.slice(0, 60)}
+                                  scraper.titulo → {previewData.scraped.titulo.slice(0, 60)}
                                 </option>
                               )}
                               {previewData.scraped.imagen_og && (
                                 <option value="scraper.imagen_og">
-                                  scraper.imagen_og - {previewData.scraped.imagen_og.slice(0, 70)}
+                                  scraper.imagen_og → {previewData.scraped.imagen_og.slice(0, 70)}
                                 </option>
                               )}
                               {previewData.scraped.meta_description && (
@@ -760,14 +742,14 @@ export default function WooCommercePage() {
                                   label = `${k} - todos ${meta?.length || ''} unidos (${String(v || '').length}c)`;
                                 } else if (meta && meta.length > 1) {
                                   const variantInfo = meta[variantIdx - 1];
-                                  label = `scraper.sections.${k} - "${variantInfo?.heading?.slice(0, 50) || ''}" (${String(v || '').length}c)`;
+                                  label = `scraper.sections.${k} — "${variantInfo?.heading?.slice(0, 50) || ''}" (${String(v || '').length}c)`;
                                 }
                                 return <option key={`scraper.sections.${k}`} value={`scraper.sections.${k}`}>{label}</option>;
                               })}
                             </optgroup>
                           )}
                           {previewData.scraped && previewData.scraped.meta_box && Object.keys(previewData.scraped.meta_box).length > 0 && (
-                            <optgroup label="Scraper - meta_box (Duracion/Horas/etc)">
+                            <optgroup label="Scraper · meta_box (Duración/Horas/etc)">
                               {Object.entries(previewData.scraped.meta_box).map(([k, v]: [string, any]) => (
                                 <option key={`scraper.meta_box.${k}.text`} value={`scraper.meta_box.${k}.text`}>
                                   scraper.meta_box.{k} = {v.text || ''}
@@ -776,24 +758,24 @@ export default function WooCommercePage() {
                             </optgroup>
                           )}
                           {previewData.cpt && previewData.cpt.acf_fields.length > 0 && (
-                            <optgroup label={`CPT - ${previewData.cpt.slug || 'wp'} (ACF rica - horas, modulos, secciones...)`}>
+                            <optgroup label={`CPT · ${previewData.cpt.slug || 'wp'} (ACF rica — horas, módulos, secciones...)`}>
                               {previewData.cpt.acf_fields.map((f) => (
                                 <option key={f.path} value={f.path}>
                                   {f.path} {f.sample ? `= ${f.sample.slice(0, 60)}` : `(${f.type})`}
                                 </option>
                               ))}
-                              <option value="cpt.title">cpt.title (titulo del CPT)</option>
+                              <option value="cpt.title">cpt.title (título del CPT)</option>
                               <option value="cpt.link">cpt.link (URL del CPT)</option>
                             </optgroup>
                           )}
                         </select>
                         {sourcesArr.length > 0 && (
                           <p className="text-[10px] text-muted-foreground leading-tight">
-                            {isMulti ? 'Elige otra para anadir y se concatenara al final' : 'Tip: para concatenar varios campos, vuelve a elegir otro y se anadira como segunda fuente.'}
+                            {isMulti ? 'Elige otra para añadirla y se concatenará al final' : 'Consejo: para concatenar varios campos, vuelve a elegir otro y se añadirá como segunda fuente.'}
                             {!isMulti && (
                               <button type="button" onClick={() => addMappingSource(target.key, sourcesArr[0])}
                                 className="ml-2 underline hover:text-foreground">
-                                + anadir 2a fuente
+                                + añadir 2.ª fuente
                               </button>
                             )}
                           </p>
@@ -820,9 +802,9 @@ export default function WooCommercePage() {
       )}
 
       <div className="bg-card border border-border rounded-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-border"><h3 className="font-bold text-sm">Historial de imports</h3></div>
+        <div className="px-4 py-3 border-b border-border"><h3 className="font-bold text-sm">Historial de importaciones</h3></div>
         {loading ? <SkeletonTable rows={4} columns={6} className="border-0" /> : runs.length === 0 ? (
-          <EmptyState icon={ShoppingBag} title="Sin imports aun" description="Configura credenciales y dispara el primero" />
+          <EmptyState icon={ShoppingBag} title="Sin importaciones todavía" description="Guarda las credenciales y pulsa «Importar ahora»" />
         ) : (
           <>
             {/* Desktop table */}
@@ -831,10 +813,10 @@ export default function WooCommercePage() {
                 <thead className="bg-muted/40 text-[11px] uppercase text-muted-foreground"><tr>
                   <th className="text-left px-4 py-2.5 font-bold">Inicio</th>
                   <th className="text-center px-4 py-2.5 font-bold">Estado</th>
-                  <th className="text-right px-4 py-2.5 font-bold">Fetched</th>
-                  <th className="text-right px-4 py-2.5 font-bold">Created</th>
-                  <th className="text-right px-4 py-2.5 font-bold">Updated</th>
-                  <th className="text-right px-4 py-2.5 font-bold">Skipped</th>
+                  <th className="text-right px-4 py-2.5 font-bold">Traídos</th>
+                  <th className="text-right px-4 py-2.5 font-bold">Creados</th>
+                  <th className="text-right px-4 py-2.5 font-bold">Actualizados</th>
+                  <th className="text-right px-4 py-2.5 font-bold">Saltados</th>
                   <th className="text-left px-4 py-2.5 font-bold">Error</th>
                 </tr></thead>
                 <tbody>
@@ -842,13 +824,13 @@ export default function WooCommercePage() {
                     <tr key={r.id} className="border-b last:border-0">
                       <td className="px-4 py-3 text-xs">{new Date(r.started_at).toLocaleString('es-ES')}</td>
                       <td className="px-4 py-3 text-center">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status === 'success' ? 'bg-emerald-100 text-emerald-700' : r.status === 'error' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>{r.status}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status === 'success' ? 'bg-success-soft text-success-soft-foreground' : r.status === 'error' ? 'bg-destructive-soft text-destructive-soft-foreground' : 'bg-warning-soft text-warning-soft-foreground'}`}>{ESTADO_DE_IMPORTACION[r.status] || r.status}</span>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">{r.total_fetched}</td>
-                      <td className="px-4 py-3 text-right tabular-nums text-emerald-600">{r.total_created}</td>
-                      <td className="px-4 py-3 text-right tabular-nums text-blue-600">{r.total_updated}</td>
+                      <td className="px-4 py-3 text-right tabular-nums text-success">{r.total_created}</td>
+                      <td className="px-4 py-3 text-right tabular-nums text-info">{r.total_updated}</td>
                       <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">{r.total_skipped}</td>
-                      <td className="px-4 py-3 text-xs text-red-500 truncate max-w-[200px]">{r.error_message || ''}</td>
+                      <td className="px-4 py-3 text-xs text-destructive truncate max-w-[200px]">{r.error_message || ''}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -861,15 +843,15 @@ export default function WooCommercePage() {
                 <div key={r.id} className="p-3 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs text-muted-foreground">{new Date(r.started_at).toLocaleString('es-ES')}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0 ${r.status === 'success' ? 'bg-emerald-100 text-emerald-700' : r.status === 'error' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>{r.status}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0 ${r.status === 'success' ? 'bg-success-soft text-success-soft-foreground' : r.status === 'error' ? 'bg-destructive-soft text-destructive-soft-foreground' : 'bg-warning-soft text-warning-soft-foreground'}`}>{ESTADO_DE_IMPORTACION[r.status] || r.status}</span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                    <div><div className="text-muted-foreground">Fetched</div><div className="tabular-nums">{r.total_fetched}</div></div>
-                    <div><div className="text-muted-foreground">Created</div><div className="tabular-nums text-emerald-600">{r.total_created}</div></div>
-                    <div><div className="text-muted-foreground">Updated</div><div className="tabular-nums text-blue-600">{r.total_updated}</div></div>
-                    <div><div className="text-muted-foreground">Skipped</div><div className="tabular-nums text-muted-foreground">{r.total_skipped}</div></div>
+                    <div><div className="text-muted-foreground">Traídos</div><div className="tabular-nums">{r.total_fetched}</div></div>
+                    <div><div className="text-muted-foreground">Creados</div><div className="tabular-nums text-success">{r.total_created}</div></div>
+                    <div><div className="text-muted-foreground">Actualizados</div><div className="tabular-nums text-info">{r.total_updated}</div></div>
+                    <div><div className="text-muted-foreground">Saltados</div><div className="tabular-nums text-muted-foreground">{r.total_skipped}</div></div>
                   </div>
-                  {r.error_message && <p className="text-[11px] text-red-500 break-words">{r.error_message}</p>}
+                  {r.error_message && <p className="text-[11px] text-destructive break-words">{r.error_message}</p>}
                 </div>
               ))}
             </div>

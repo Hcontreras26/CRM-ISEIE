@@ -16,6 +16,9 @@ export interface Product {
   sku?: string | null;
   categoria_id?: number | null;
   subcategoria_id?: number | null;
+  // Los trae la lista (findByProject): la tarjeta los enseña (gemela de CRM#1389).
+  categoria_nombre?: string | null;
+  subcategoria_nombre?: string | null;
   precio?: number | string | null;
   moneda?: string | null;
   duracion?: string | null;
