@@ -129,61 +129,6 @@ export default function SalesPage() {
         <div className="flex flex-wrap items-center gap-2">
           {/* El recorrido de las ventas repetidas (#611): solo con el botón (#681). */}
           <VerRecorrido id="ventas-repetidas" />
-          {veGestoras && !allProjects && (
-            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-md border border-border bg-card text-sm">
-              <UsersThree size={14} className="text-muted-foreground" />
-              <select
-                value={responsableId ?? ''}
-                onChange={(e) => setFiltros({ gestora: e.target.value })}
-                className="bg-transparent focus:outline-none max-w-[160px]"
-                title="Filtrar por gestora"
-              >
-                <option value="">Todas las gestoras</option>
-                {gestores.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
-              </select>
-            </div>
-          )}
-          {(opcionesPais.length > 0 || paisEntrada) && (
-            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-md border border-border bg-card text-sm">
-              <GlobeHemisphereWest size={14} className="text-muted-foreground" />
-              <select
-                value={paisEntrada}
-                onChange={(e) => setFiltros({ pais: e.target.value })}
-                className="bg-transparent focus:outline-none max-w-[160px]"
-                title="País de entrada del prospecto de cada venta"
-                aria-label="País de entrada"
-              >
-                <option value="">Todos los países</option>
-                {opcionesPais.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
-              </select>
-            </div>
-          )}
-          {/* La etiqueta, a la vista (UX 28/11, #1266): solo con el icono, «Todas
-              las ventas» no decía que esto filtra las compartidas. */}
-          <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-md border border-border bg-card text-sm">
-            <Handshake size={14} className="text-muted-foreground" aria-hidden="true" />
-            <label htmlFor="ventas-reparto" className="text-xs font-semibold text-muted-foreground">Reparto</label>
-            <select
-              id="ventas-reparto"
-              value={repartoVentas}
-              onChange={(e) => setFiltros({ reparto: e.target.value })}
-              className="bg-transparent focus:outline-none max-w-[160px]"
-              title="Ventas atendidas entre dos gestoras"
-            >
-              <option value="todas">Todas</option>
-              <option value="solo">Solo compartidas</option>
-              <option value="enteras">Solo de una gestora</option>
-            </select>
-          </div>
-          {hayFiltros && (
-            <button
-              type="button"
-              onClick={() => setFiltros.reset()}
-              className="h-9 px-2 text-xs text-primary hover:underline whitespace-nowrap"
-            >
-              Quitar filtros
-            </button>
-          )}
           {/* NUEVA VENTA, con sus tipos dentro.
               Quien no tiene mas que uno ve el boton de siempre: un desplegable
               de una sola opcion es un clic de mas por nada. */}
@@ -263,12 +208,73 @@ export default function SalesPage() {
         </div>
       </header>
 
-      {hasActiveCtx && !allProjects && (
-        <FiltroPeriodo
-          valor={periodo} onChange={setPeriodo}
-          desde={desde} hasta={hasta} onFechas={onFechas}
-        />
-      )}
+      {/* Los filtros, junto al periodo (gemela de CRM#1390): en la cabecera, con
+          las acciones, los botones caían en cuatro filas a 1280 px. */}
+      <div role="group" aria-label="Filtros de las ventas" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {hasActiveCtx && !allProjects && (
+          <FiltroPeriodo
+            valor={periodo} onChange={setPeriodo}
+            desde={desde} hasta={hasta} onFechas={onFechas}
+          />
+        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {veGestoras && !allProjects && (
+            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-md border border-border bg-card text-sm">
+              <UsersThree size={14} className="text-muted-foreground" />
+              <select
+                value={responsableId ?? ''}
+                onChange={(e) => setFiltros({ gestora: e.target.value })}
+                className="bg-transparent focus:outline-none max-w-[160px]"
+                title="Filtrar por gestora"
+              >
+                <option value="">Todas las gestoras</option>
+                {gestores.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+              </select>
+            </div>
+          )}
+          {(opcionesPais.length > 0 || paisEntrada) && (
+            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-md border border-border bg-card text-sm">
+              <GlobeHemisphereWest size={14} className="text-muted-foreground" />
+              <select
+                value={paisEntrada}
+                onChange={(e) => setFiltros({ pais: e.target.value })}
+                className="bg-transparent focus:outline-none max-w-[160px]"
+                title="País de entrada del prospecto de cada venta"
+                aria-label="País de entrada"
+              >
+                <option value="">Todos los países</option>
+                {opcionesPais.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
+              </select>
+            </div>
+          )}
+          {/* La etiqueta, a la vista (UX 28/11, #1266): solo con el icono, «Todas
+              las ventas» no decía que esto filtra las compartidas. */}
+          <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-md border border-border bg-card text-sm">
+            <Handshake size={14} className="text-muted-foreground" aria-hidden="true" />
+            <label htmlFor="ventas-reparto" className="text-xs font-semibold text-muted-foreground">Reparto</label>
+            <select
+              id="ventas-reparto"
+              value={repartoVentas}
+              onChange={(e) => setFiltros({ reparto: e.target.value })}
+              className="bg-transparent focus:outline-none max-w-[160px]"
+              title="Ventas atendidas entre dos gestoras"
+            >
+              <option value="todas">Todas</option>
+              <option value="solo">Solo compartidas</option>
+              <option value="enteras">Solo de una gestora</option>
+            </select>
+          </div>
+          {hayFiltros && (
+            <button
+              type="button"
+              onClick={() => setFiltros.reset()}
+              className="h-9 px-2 text-xs text-primary hover:underline whitespace-nowrap"
+            >
+              Quitar filtros
+            </button>
+          )}
+        </div>
+      </div>
 
       {!hasActiveCtx ? (
         <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-lg p-6 text-center text-sm text-amber-800 dark:text-amber-300">

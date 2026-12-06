@@ -42,9 +42,6 @@ import { FINAL_RECORRIDO as FINAL } from '@/shared/lib/recorridosComun';
  *  · Cuentas por cobrar y Nóminas: el 360 las copió de aquí (mismos ids, anclajes
  *    y textos); allí Nóminas lleva un paso más, el de elegir campus.
  *  · Cuentas por pagar no tiene filtro de fechas: solo el estado.
- *  · Comisiones es la pantalla de siempre (periodo en un desplegable, cuatro
- *    cifras, filtro de estado, «Pagar» y las reglas en Roles); el 360 la rehízo
- *    con exportar y cerrar mes. Mismos ids; textos de aquí.
  *  · Comisiones de tutores: «Marcar pagado» y «Avisar al tutor», como en el 360 (#188).
  *  · Análisis de ventas: sin el filtro de ventas compartidas; las cifras, del
  *    campus de arriba.
@@ -55,13 +52,6 @@ const EN_ESTE_CRM = {
   egresos: 'Los gastos del campus elegido arriba (y los de toda la empresa): cuánto, en qué y de quién. Son {pasos} pasos.',
   pagarFiltrosTitulo: 'Por estado',
   pagarFiltros: 'Todas, o solo las pendientes, las pagadas en parte, las pagadas o las canceladas.',
-  comisiones: 'Lo que gana cada gestora por las ventas que cierra, según las reglas que pone administración. Si eres gestora, ves solo las tuyas. Son {pasos} pasos.',
-  comisionesPeriodo: 'Elige qué ver: el mes actual, el pasado, el año en curso o todo.',
-  comisionesTarjetas: '«Total a pagar»: lo pendiente del periodo. «Pagado en periodo»: lo ya pagado. «Comisiones»: cuántas hay. «Importe medio»: lo que deja cada una.',
-  comisionesEstadoTitulo: 'Por estado',
-  comisionesEstado: 'Todas, o solo las pendientes, las pagadas o las canceladas.',
-  comisionesLista: 'Cada comisión con la gestora, el cliente, el producto, la base, el % y lo que cobra. Cuando ya se ha transferido, «Pagar» la marca como pagada.',
-  comisionesReglas: 'Qué % cobra cada gestora por cada producto; sin regla, nada. Se ponen en Configuración › Roles: al cerrar una venta, la comisión se crea sola.',
   comtutores: 'Cada tutor cobra un porcentaje de lo cobrado de sus formaciones, mes a mes. Aquí ves cuánto se le debe y se apunta como pagado. Son {pasos} pasos.',
   comtutoresPeriodo: 'Elige el mes del que quieres ver las comisiones (y, si hay varios, el campus).',
   comtutoresFilaTitulo: 'Pagar y avisar',
@@ -308,32 +298,33 @@ export const RECORRIDOS_FINANZAS: Record<IdRecorridoFinanzas, RecorridoFinanzas>
     pasos: [
       {
         titulo: 'Las comisiones',
-        texto: EN_ESTE_CRM.comisiones,
+        texto: 'Lo que gana el equipo comercial por sus ventas: se generan solas con el porcentaje de cada gestor sobre lo cobrado. Son {pasos} pasos.',
       },
       {
         donde: anclaje('comisiones-periodo'),
         titulo: 'El periodo',
-        texto: EN_ESTE_CRM.comisionesPeriodo,
+        texto: 'Un mes concreto o todo el histórico. «Mes anterior» y «Mes actual» te llevan de un clic. La lista y las tarjetas cuentan lo de ese periodo; a la derecha, cuántas comisiones hay.',
       },
       {
         donde: anclaje('comisiones-tarjetas'),
         titulo: 'Las tarjetas',
-        texto: EN_ESTE_CRM.comisionesTarjetas,
+        texto: 'Lo que queda por pagar, lo pagado, cuántas comisiones son y lo que sale de media por comisión.',
       },
       {
         donde: anclaje('comisiones-estado'),
-        titulo: EN_ESTE_CRM.comisionesEstadoTitulo,
-        texto: EN_ESTE_CRM.comisionesEstado,
+        titulo: 'Estado y gestor',
+        texto: 'Todas, pendientes, pagadas o canceladas y, si llevas el equipo, las de un gestor.',
       },
       {
         donde: anclaje('comisiones-lista'),
         titulo: 'La lista',
-        texto: EN_ESTE_CRM.comisionesLista,
+        texto: 'Cada comisión: la fecha de la venta, el gestor y el cliente, el producto, la base, el porcentaje y la comisión. «Pagar» la marca pagada con la fecha de hoy; con las casillas marcas varias a la vez. «Exportar», arriba, las descarga en Excel, CSV o JSON.',
       },
       {
         donde: anclaje('comisiones-reglas'),
         titulo: 'Reglas',
-        texto: EN_ESTE_CRM.comisionesReglas,
+        texto: 'El porcentaje de cada gestor, con el que se calculan sus comisiones. Al lado, cómo funciona en tres pasos.',
+        permiso: 'commissions.reglas',
       },
       { titulo: 'Y listo', texto: FINAL },
     ],

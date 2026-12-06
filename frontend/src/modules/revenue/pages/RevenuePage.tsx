@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useProjectContext } from '@/contexts/ProjectContext';
 import client from '@/shared/api/client';
+import { toast } from '@/shared/hooks/useToast';
 import PageHeader from '@/shared/components/ui/PageHeader';
 import SkeletonTable from '@/shared/components/ui/SkeletonTable';
 import { CurrencyEur, TrendUp, Receipt, CheckCircle } from '@phosphor-icons/react';
@@ -69,7 +70,9 @@ export default function RevenuePage() {
     setLoading(true);
     client.get(`/conversions?projectId=${activeProject.id}&limit=100`)
       .then(res => { if (res.success) setConversions((res.data as Conversion[]) || []); })
-      .catch(() => {})
+      // Si falla, lo dice (como el 360, #1390): callado, la pantalla se quedaba
+      // vacía como si no hubiera conversiones.
+      .catch(() => toast({ title: 'Error al cargar conversiones', variant: 'destructive' }))
       .finally(() => setLoading(false));
   }, [activeProject?.id]);
 
@@ -113,8 +116,10 @@ export default function RevenuePage() {
     // fija de arriba (h-14), no escondida detrás (#619).
     <div className="space-y-6 [&_[data-recorrido]]:scroll-mt-20 lg:[&_[data-recorrido]]:scroll-mt-4">
       <PageHeader
-        title="Ingresos"
-        subtitle={`Conversiones, pagos y evolución${activeProject?.nombre ? ' — ' + activeProject.nombre : ''}`}
+        // «Conversiones», como su pestaña (#1390): decía «Ingresos», que es otra
+        // pantalla de Finanzas.
+        title="Conversiones"
+        subtitle={`Las ventas cerradas, sus pagos y la evolución${activeProject?.nombre ? ' — ' + activeProject.nombre : ''}`}
         actions={<VerRecorrido id="conversiones" listo={!loading} />}
       />
 
@@ -167,7 +172,7 @@ export default function RevenuePage() {
 
       <div data-recorrido="conversiones-lista" className="bg-card rounded-lg border border-border overflow-x-auto">
         <div className="p-5">
-          <h3 className="font-semibold">Conversiones Recientes</h3>
+          <h3 className="font-semibold">Conversiones recientes</h3>
           <p className="text-[11px] text-muted-foreground mt-0.5">Últimos pagos registrados</p>
         </div>
         {loading ? (

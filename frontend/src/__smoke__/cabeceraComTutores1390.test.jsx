@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+// ISEIE no tiene un setup común de pruebas: el entorno y la limpieza entre pruebas se ponen aquí.
+import { afterEach as despuesDeCada } from 'vitest';
+import { cleanup as limpiar } from '@testing-library/react';
+despuesDeCada(() => limpiar());
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+
+/*
+  Gemela de CRM#1390 · Comisiones de tutores: el campus y el mes bajan de la
+  cabecera a la pantalla, igual que en el 360.
+*/
+
+const h = vi.hoisted(() => ({ user: null, permissions: null, get: null, tutores: {}, pedidos: [] }));
+h.get = vi.fn();
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user, permissions: h.permissions }) }));
+const CAMPUS = vi.hoisted(() => [{ id: 1, nombre: 'Psiko' }]);
+vi.mock('@/contexts/ProjectContext', () => ({
+  useProjectContext: () => ({ activeProject: { id: 1, nombre: 'Psiko' }, projects: CAMPUS, activeIssuer: null, activeIssuerId: null }),
+}));
+vi.mock('@/shared/hooks/useAmbito', () => ({ useProyectosDelAmbito: () => CAMPUS, useIdsDelAmbito: () => [1] }));
+vi.mock('@/shared/api/client', () => ({ default: { get: (...a) => h.get(...a), post: vi.fn(), patch: vi.fn() }, API_BASE_URL: '/crm/api' }));
+vi.mock('@/shared/hooks/useToast', () => ({ toast: vi.fn() }));
+vi.mock('@/modules/tutores/api/tutores.api', () => ({
+  tutoresApi: new Proxy({}, { get: (_t, k) => h.tutores[k] || (async () => ({ success: true, data: [] })) }),
+}));
+vi.mock('@/modules/tutores/components/Entregables', () => ({ default: () => null }));
+vi.mock('@/modules/tutores/components/LoQueFactura', () => ({ default: () => null }));
+
+
+const { resolverPermisos } = await import('../../../backend/src/modules/permissions/resolver.js');
+const { default: ComisionesTutoresPage } = await import('@/modules/tutores/pages/ComisionesTutoresPage');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.user = { id: 5, role: 'admin', roles_extra: [] };
+  h.permissions = resolverPermisos({ role: 'admin', roles_extra: [], excepciones: {} }).mapa;
+  h.get.mockResolvedValue({ success: true, data: [] });
+  h.tutores = {};
+});
+
+describe('#1390 · Comisiones de tutores, la cabecera', () => {
+  it('arriba, solo acciones; el mes, en la pantalla', async () => {
+    render(<MemoryRouter><ComisionesTutoresPage /></MemoryRouter>);
+    const titulo = await screen.findByRole('heading', { name: 'Comisiones de tutores' });
+    const cabecera = titulo.closest('div').parentElement;
+    const mes = screen.getByLabelText('Mes');
+    expect(cabecera.contains(mes)).toBe(false);
+    expect(within(cabecera).getByRole('button', { name: /Calcular/ })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Periodo' }).contains(mes)).toBe(true);
+  });
+});

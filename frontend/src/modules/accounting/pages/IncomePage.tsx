@@ -1,6 +1,6 @@
 import { useEffect, useState, lazy, Suspense } from 'react';
 import RangoRapido, { rangoDe } from '@/shared/components/ui/RangoRapido';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import client from '@/shared/api/client';
 import { useProjectContext } from '@/contexts/ProjectContext';
 import usePermission from '@/shared/hooks/usePermission';
@@ -283,21 +283,6 @@ export default function IncomePage({ title = 'Ingresos', subtitlePrefix = 'Todas
             cifras que cuentan cosas distintas: el recorrido las señala una a
             una, encima de la propia pantalla (#619; antes, «Tutoriales»). */}
         <VerRecorrido id="ventas" listo={!loading} />
-        <button
-          type="button"
-          onClick={() => navigate('/ventas/analisis')}
-          className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md border border-border text-sm font-semibold hover:bg-muted"
-        >
-          Análisis
-        </button>
-        {/* «Sin formación» (#41): las ventas que no dicen de qué formación son. */}
-        <button
-          type="button"
-          onClick={() => navigate('/ventas/sin-formacion')}
-          className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md border border-border text-sm font-semibold hover:bg-muted"
-        >
-          Sin formación
-        </button>
         {activeProject?.id && (
           <button
             type="button"
@@ -381,6 +366,16 @@ export default function IncomePage({ title = 'Ingresos', subtitlePrefix = 'Todas
               Quitar filtros
             </button>
           )}
+          {/* «Análisis de ventas» y «Sin formación» (#41) bajan de la cabecera a
+              los filtros (#1390): con ellos arriba los botones caían en dos filas.
+              No están en el menú lateral; desde aquí se llega a un clic. */}
+          <nav aria-label="Otras vistas de las ventas" className="ml-auto inline-flex items-center gap-3 text-sm font-semibold">
+            <Link to="/ventas/analisis" className="text-primary hover:underline">Análisis de ventas</Link>
+            {/* Solo quien ve las ventas del equipo: al resto le daría «No tienes acceso». */}
+            {puedeEquipo('ventas.view_equipo') && (
+              <Link to="/ventas/sin-formacion" className="text-primary hover:underline">Ventas sin formación</Link>
+            )}
+          </nav>
 
           {/* Atajos. Van en su propia fila y ocupando el ancho para que no
               queden escondidos al final de una fila larga de filtros. */}

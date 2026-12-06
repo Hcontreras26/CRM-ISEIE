@@ -179,6 +179,16 @@ export const CAMBIOS = [
     sentido: 'gana',
     aprobadoPor: 'Diego, 06/11',
   },
+  {
+    // Gemela de CRM#1272 (Diego, 28/11: la opción A de la issue).
+    id: 'resumen-ventas-gestora',
+    que: 'La gestora puede pedir el resumen de Ventas (las cinco tarjetas de arriba), recortado a lo suyo, como la serie, el desglose y los países. Las ventas por asesora, la tabla del equipo y las ventas sin formación siguen solo para el equipo de administración.',
+    motivo: 'CRM#1390 (tanda 6): a la gestora `/ventas/resumen` le daba 403 en Ventas y en Análisis y las tarjetas se quedaban cargando para siempre; en el 360 se arregló en la CRM#1272. El controlador ya la recortaba a lo suyo (`filtrosDeQuery` → `alcanceComercial`): no ve nada que no viera ya en la serie y el desglose.',
+    filas: ['GET /api/ventas/resumen'],
+    roles: ['gestor'],
+    sentido: 'gana',
+    aprobadoPor: 'Diego, 28/11 (CRM#1272)',
+  },
 ];
 
 /** ¿Está aprobado (o pendiente de aprobar en esta lista) que esta fila cambie para este rol? */

@@ -1,337 +1,449 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+// Comisiones (#1390): la misma pantalla en MultiCRM y en ISEIE. La disposición
+// es la de ISEIE (cabecera corta, tarjetas con céntimos, «Reglas por gestor» y
+// «Cómo funciona»); las funciones, las de MultiCRM (mes o histórico, exportar,
+// pagar varias a la vez y filtrar por gestor). «Cerrar mes» no está: llamaba a
+// /commissions/close-month, que no existe en ningún servidor, y siempre acababa
+// en «Cierre no disponible».
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  Plus, CurrencyEur, Users, Check, Clock, X, ArrowRight,
+  CurrencyEur, CheckCircle, Clock, X, Gear, Users, DownloadSimple, CalendarBlank, Check, ArrowRight,
 } from '@phosphor-icons/react';
-import client from '@/shared/api/client';
+import { commissionsApi, type CommissionStats } from '../api/commissions.api';
+import { monthLabel, rangoDelMes, getCommissionExportColumns, type CommissionRow } from '../lib/period';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProjectContext } from '@/contexts/ProjectContext';
+import client from '@/shared/api/client';
+import PageHeader from '@/shared/components/ui/PageHeader';
+import EmptyState from '@/shared/components/ui/EmptyState';
+import SkeletonTable from '@/shared/components/ui/SkeletonTable';
+import Select from '@/shared/components/ui/Select';
+import ConfirmDialog from '@/shared/components/ui/ConfirmDialog';
 import { toast } from '@/shared/hooks/useToast';
-import { useConfirm } from '@/shared/components/ui/useConfirm';
 import usePermission from '@/shared/hooks/usePermission';
-// El recorrido guiado de la pantalla (CRM-ISEIE#619, gemela de CRM#941).
+import { inputClass } from '@/shared/lib/ui';
+import { cn } from '@/shared/lib/utils';
+import { formatCurrency as fmt, formatDate } from '@/shared/lib/format';
+import { ambitoComoObjeto } from '@/shared/lib/ambitoInforme';
+// El recorrido guiado de la pantalla: señala, paso a paso, cada parte.
 import VerRecorrido from '@/shared/components/ui/VerRecorrido';
 
+const RulesDialog = lazy(() => import('../components/RulesDialog'));
+const ExportDialog = lazy(() => import('@/shared/components/export/ExportDialog'));
+
 type Estado = 'pendiente' | 'pagado' | 'cancelado';
+// Lo justo de cada gestora para el filtro (ISEIE no tiene `@/shared/types`).
+type User = { id: number; nombre: string; role?: string };
+type Fila = CommissionRow & { estado?: Estado | null };
 
-interface CommissionRow {
-  id: number;
-  conversion_id: number;
-  user_id: number;
-  user_nombre: string;
-  product_nombre: string | null;
-  producto_contratado: string;
-  lead_nombre: string;
-  conv_total: string | number;
-  conv_pagado: string | number;
-  importe_comision: string | number;
-  // La API devuelve las columnas de `commissions` (migración 003): `pct` e
-  // `importe_base`. Se leían `porcentaje` y `conv_total`: el % salía a 0 y la base
-  // enseñaba el total de la venta (en MultiCRM ya se leían bien).
-  pct: string | number;
-  importe_base: string | number;
-  estado: Estado;
-  fecha_pago: string | null;
-  fecha_compra: string;
-  proyecto_nombre: string;
-  created_at: string;
-}
-
-interface Stats {
-  total: string | number;
-  pagado: string | number;
-  pendiente: string | number;
-  cantidad: string | number;
-}
-
-const PERIODS: Record<string, { label: string; from: () => string | null; to: () => string | null }> = {
-  current:  { label: 'Mes actual',   from: () => new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10), to: () => null },
-  previous: { label: 'Mes pasado',   from: () => new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString().slice(0, 10), to: () => new Date(new Date().getFullYear(), new Date().getMonth(), 0).toISOString().slice(0, 10) },
-  ytd:      { label: 'Año en curso', from: () => `${new Date().getFullYear()}-01-01`, to: () => null },
-  all:      { label: 'Todo',         from: () => null, to: () => null },
+const PESTANAS: { v: Estado | ''; label: string; icon?: typeof Clock }[] = [
+  { v: '', label: 'Todas' },
+  { v: 'pendiente', label: 'Pendientes', icon: Clock },
+  { v: 'pagado', label: 'Pagadas', icon: Check },
+  { v: 'cancelado', label: 'Canceladas', icon: X },
+];
+const ESTADO_LABEL: Record<Estado, string> = { pendiente: 'Pendiente', pagado: 'Pagada', cancelado: 'Cancelada' };
+const ESTADO_TONO: Record<Estado, string> = {
+  pendiente: 'bg-warning-soft text-warning-soft-foreground',
+  pagado: 'bg-success-soft text-success-soft-foreground',
+  cancelado: 'bg-destructive-soft text-destructive-soft-foreground',
 };
 
-function fmt(n: number | string, currency = 'EUR'): string {
-  const v = Number(n || 0);
-  try {
-    return new Intl.NumberFormat('es-ES', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
-  } catch {
-    return `${v.toFixed(2)} ${currency}`;
-  }
-}
-
-function pctFmt(n: number | string): string {
-  return `${Math.round(Number(n || 0))}%`;
-}
-
-function KpiSmall({ label, value, hint, accent }: { label: string; value: string; hint?: string; accent?: 'pending' | 'paid' | 'cancelled' }) {
-  const accentClasses = {
-    pending:   'text-amber-600 dark:text-amber-400',
-    paid:      'text-emerald-600 dark:text-emerald-400',
-    cancelled: 'text-rose-600 dark:text-rose-400',
-  } as const;
+function Tarjeta({ label, value, hint, tono }: { label: string; value: string; hint?: string; tono?: 'pendiente' | 'pagado' }) {
+  const color = tono === 'pendiente' ? 'text-warning-soft-foreground' : tono === 'pagado' ? 'text-success' : '';
   return (
     <div className="rounded-2xl bg-card border border-border p-5">
       <div className="text-[11px] uppercase tracking-wider font-bold text-muted-foreground mb-2">{label}</div>
-      <div className={`text-2xl font-semibold tabular-nums tracking-tight ${accent ? accentClasses[accent] : ''}`}>{value}</div>
+      <div className={`text-2xl font-semibold tabular-nums tracking-tight ${color}`}>{value}</div>
       {hint && <div className="text-xs text-muted-foreground mt-1">{hint}</div>}
     </div>
   );
 }
 
-const ESTADO_LABEL: Record<Estado, string> = { pendiente: 'Pendiente', pagado: 'Pagada', cancelado: 'Cancelada' };
-const ESTADO_BADGE: Record<Estado, string> = {
-  pendiente: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
-  pagado:    'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
-  cancelado: 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
-};
+const sePuedePagar = (r: Fila) => r.estado === 'pendiente' && Number(r.importe_comision) > 0;
 
 export default function CommissionsPage() {
-  const { user } = useAuth();
-  const { activeProject } = useProjectContext();
-  const navigate = useNavigate();
-  const confirm = useConfirm();
+  const { user } = useAuth() as { user: { id?: number; role?: string } | null };
   // Lo que dice el servidor (#423): sale si salía antes Y tiene el permiso.
   const { can } = usePermission();
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
+  const puedePagar = isAdmin && can('commissions.pagar');
+  const { activeProject, activeIssuerId } = useProjectContext() as {
+    activeProject: { id?: number | null } | null; activeIssuerId?: number | null;
+  };
 
-  const [period, setPeriod] = useState('current');
-  const [estadoFilter, setEstadoFilter] = useState<Estado | null>(null);
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [rows, setRows] = useState<CommissionRow[]>([]);
+  const hoy = new Date();
+  const [periodo, setPeriodo] = useState<'mes' | 'todo'>('mes');
+  const [year, setYear] = useState(hoy.getFullYear());
+  const [month, setMonth] = useState(hoy.getMonth() + 1);
+  const [estado, setEstado] = useState<Estado | ''>('');
+  const [gestor, setGestor] = useState('');
+  const [users, setUsers] = useState<User[]>([]);
+  const [filas, setFilas] = useState<Fila[]>([]);
+  const [stats, setStats] = useState<CommissionStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [paying, setPaying] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [pagarUna, setPagarUna] = useState<Fila | null>(null);
+  const [pagarVarias, setPagarVarias] = useState(false);
+  const [reglasAbiertas, setReglasAbiertas] = useState(false);
+  const [exportar, setExportar] = useState(false);
 
-  const periodParams = useMemo(() => {
-    const p = PERIODS[period];
-    const params: Record<string, string> = {};
-    const from = p?.from?.();
-    const to = p?.to?.();
-    if (from) params.from = from;
-    if (to)   params.to = to;
-    if (activeProject?.id) params.projectId = String(activeProject.id);
-    return params;
-  }, [period, activeProject?.id]);
+  const nombrePeriodo = periodo === 'mes' ? monthLabel(year, month) : 'todo el histórico';
+  // El periodo va al servidor (#1390): la lista y las tarjetas cuentan lo mismo.
+  // Antes MultiCRM filtraba la lista en la pantalla y las tarjetas sumaban todo.
+  // Depende del id, no del objeto del campus: un objeto nuevo en cada render
+  // volvía a pedir la lista sin parar.
+  const campusId = activeProject?.id ?? null;
+  const params = useMemo(() => ({
+    ...ambitoComoObjeto({ activeIssuerId: activeIssuerId ?? null, activeProject: campusId ? { id: campusId } : null }),
+    ...(periodo === 'mes' ? rangoDelMes(year, month) : {}),
+    ...(isAdmin && gestor ? { userId: gestor } : {}),
+  }), [activeIssuerId, campusId, periodo, year, month, isAdmin, gestor]);
 
-  async function loadAll() {
+  async function load(): Promise<void> {
     if (!user) return;
     setLoading(true);
     try {
-      const baseList = isAdmin ? '/commissions' : '/commissions/me';
-      const baseStats = isAdmin ? '/commissions/stats' : '/commissions/me/stats';
-      const qsParts = Object.entries(periodParams).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
-      if (estadoFilter) qsParts.push(`estado=${estadoFilter}`);
-      const qs = qsParts.length ? `?${qsParts.join('&')}` : '';
-      const qsStats = Object.entries(periodParams).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-      const [listRes, statsRes] = await Promise.all([
-        client.get(`${baseList}${qs}`).catch(() => ({ success: false, data: [] })),
-        client.get(`${baseStats}${qsStats ? '?' + qsStats : ''}`).catch(() => ({ success: false, data: null })),
+      const [lista, cifras] = await Promise.all([
+        (isAdmin ? commissionsApi.list : commissionsApi.listMine)({ ...params, ...(estado ? { estado } : {}) }),
+        (isAdmin ? commissionsApi.stats : commissionsApi.statsMine)(params),
       ]);
-      setRows(Array.isArray((listRes as any).data) ? (listRes as any).data : []);
-      setStats((statsRes as any).data || null);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => { loadAll(); /* eslint-disable-next-line */ }, [user?.id, periodParams, estadoFilter]);
-
-  async function handlePay(row: CommissionRow) {
-    if (row.estado !== 'pendiente') return;
-    if (!(await confirm({ title: 'Marcar como pagada', message: `¿Marcar como pagada la comisión de ${row.user_nombre} (${fmt(row.importe_comision)})?`, confirmLabel: 'Marcar pagada' }))) return;
-    setPaying(row.id);
-    try {
-      const today = new Date().toISOString().slice(0, 10);
-      await client.patch(`/commissions/${row.id}/pay`, { fecha_pago: today, notas: 'Pagada desde panel' });
-      toast({ title: 'Comisión pagada', description: `${row.user_nombre}: ${fmt(row.importe_comision)}` });
-      await loadAll();
+      // De la venta más reciente a la más antigua: el servidor las ordena por la
+      // fecha de la comisión, que en una misma tanda es la misma para todas.
+      if (lista.success) setFilas([...((lista.data || []) as Fila[])].sort((a, b) =>
+        String(b.fecha_compra || '').localeCompare(String(a.fecha_compra || '')) || b.id - a.id));
+      if (cifras.success && cifras.data) setStats(cifras.data);
     } catch (err: any) {
-      toast({ title: 'No se pudo marcar como pagada', description: err?.message || 'Error', variant: 'destructive' });
-    } finally {
-      setPaying(null);
-    }
+      toast({ title: 'No se pudieron cargar las comisiones', description: err?.data?.error || err?.message, variant: 'destructive' });
+    } finally { setLoading(false); }
   }
 
-  const visible = useMemo(() => {
-    if (!estadoFilter) return rows;
-    return rows.filter((r) => r.estado === estadoFilter);
-  }, [rows, estadoFilter]);
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id, params, estado]);
+  useEffect(() => { setSelected(new Set()); }, [params, estado]);
 
-  const totalPagar = Number(stats?.pendiente || 0);
-  const totalPagado = Number(stats?.pagado || 0);
+  useEffect(() => {
+    if (!isAdmin) return;
+    (async () => {
+      // Las gestoras y las líderes de equipo, que también cobran comisión; sin
+      // `limit` el servidor daba 20 y faltaban personas (25/11/2026).
+      const listas = await Promise.all(['gestor', 'lider_equipo'].map((rol) => client.get(`/users?role=${rol}&active=true&limit=100`)
+        .then((r: any) => (r.success ? ((r.data?.users || r.data || []) as User[]) : [])).catch(() => [] as User[])));
+      setUsers(listas.flat().filter((u) => u.role !== 'superadmin').sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
+    })();
+  }, [isAdmin]);
+
+  const pagables = filas.filter(sePuedePagar);
+  const todasMarcadas = pagables.length > 0 && pagables.every((r) => selected.has(r.id));
+  function marcar(id: number): void {
+    setSelected((prev) => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
+  }
+
+  async function pagar(ids: number[]): Promise<void> {
+    const fecha_pago = new Date().toISOString().slice(0, 10);
+    let ok = 0; let mal = 0;
+    for (const id of ids) {
+      try { await commissionsApi.pay(id, { fecha_pago }); ok++; } catch { mal++; }
+    }
+    toast({
+      title: ok === 1 ? 'Comisión pagada' : `${ok} comisiones pagadas`,
+      description: mal > 0 ? `${mal} no se pudieron marcar` : undefined,
+      variant: mal > 0 ? 'destructive' : 'default',
+    });
+    setSelected(new Set());
+    load();
+  }
+
   const cantidad = Number(stats?.cantidad || 0);
+  const pagadas = filas.filter((r) => r.estado === 'pagado').length;
 
   return (
-    // El recorrido trae cada parte a la vista: en el móvil, por debajo de la barra
-    // fija de arriba (h-14), no escondida detrás (#619).
-    <div className="space-y-6 [&_[data-recorrido]]:scroll-mt-20 lg:[&_[data-recorrido]]:scroll-mt-4">
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Comisiones</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {isAdmin
-              ? 'Calcula y paga las comisiones de tus gestores por cada venta cerrada.'
-              : 'Estas son tus comisiones devengadas por las ventas que has cerrado.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <VerRecorrido id="comisiones" listo={!loading} />
-          <select
-            data-recorrido="comisiones-periodo"
-            aria-label="Periodo"
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="h-9 px-3 rounded-md bg-card border border-border text-sm focus:outline-none focus:ring-4 focus:ring-primary/10"
-          >
-            {Object.entries(PERIODS).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
-          </select>
-          {isAdmin && (
+    /* Margen de scroll en lo que señala el recorrido: la barra fija de arriba no
+       tapa el principio al subir hasta ello. */
+    <div className="space-y-5 pb-8 [&_[data-recorrido]]:scroll-mt-40 max-sm:[&_[data-recorrido]]:scroll-mt-64">
+      <PageHeader
+        title={isAdmin ? 'Comisiones' : 'Mis comisiones'}
+        subtitle={isAdmin
+          ? 'Calcula y paga las comisiones de tus gestores por cada venta cerrada.'
+          : 'Tus comisiones por las ventas que has cerrado.'}
+        actions={(
+          <div className="flex items-center gap-2">
+            <VerRecorrido id="comisiones" listo={!loading} />
             <button
-              onClick={() => navigate('/roles')}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
+              type="button"
+              onClick={() => (filas.length ? setExportar(true) : toast({ title: 'No hay comisiones que exportar en este periodo' }))}
+              title="Exportar (Excel, CSV o JSON)"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-border bg-card text-sm font-medium hover:bg-muted whitespace-nowrap"
             >
-              <Plus size={14} weight="bold" />
-              Nueva regla
+              <DownloadSimple size={14} weight="bold" /> Exportar
             </button>
-          )}
-        </div>
-      </header>
-
-      <section data-recorrido="comisiones-tarjetas" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiSmall label="Total a pagar"     value={fmt(totalPagar)}  hint={PERIODS[period].label} accent="pending" />
-        <KpiSmall label="Pagado en periodo" value={fmt(totalPagado)} hint={`${rows.filter(r => r.estado === 'pagado').length} comisiones`} accent="paid" />
-        <KpiSmall label="Comisiones"        value={String(cantidad)} hint="Total del periodo" />
-        <KpiSmall label="Importe medio"     value={fmt(cantidad > 0 ? Number(stats?.total || 0) / cantidad : 0)} hint="Por comisión" />
-      </section>
-
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div data-recorrido="comisiones-lista" className="lg:col-span-2 rounded-2xl border border-border bg-card overflow-hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 border-b border-border">
-            <div>
-              <h3 className="font-semibold tracking-tight">Comisiones del periodo</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Ordenadas por fecha de venta más reciente.</p>
-            </div>
-            <div data-recorrido="comisiones-estado" className="flex items-center gap-1.5 text-xs flex-wrap">
+            {isAdmin && can('commissions.reglas') && (
               <button
-                onClick={() => setEstadoFilter(null)}
-                className={`px-2 py-1 rounded inline-flex items-center gap-1 transition-colors ${estadoFilter === null ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-              >Todas</button>
-              <button
-                onClick={() => setEstadoFilter('pendiente')}
-                className={`px-2 py-1 rounded inline-flex items-center gap-1 transition-colors ${estadoFilter === 'pendiente' ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-              ><Clock size={12} /> Pendientes</button>
-              <button
-                onClick={() => setEstadoFilter('pagado')}
-                className={`px-2 py-1 rounded inline-flex items-center gap-1 transition-colors ${estadoFilter === 'pagado' ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-              ><Check size={12} /> Pagadas</button>
-              <button
-                onClick={() => setEstadoFilter('cancelado')}
-                className={`px-2 py-1 rounded inline-flex items-center gap-1 transition-colors ${estadoFilter === 'cancelado' ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-              ><X size={12} /> Canceladas</button>
-            </div>
-          </div>
-
-          {loading ? (
-            <div className="p-10 text-center text-sm text-muted-foreground">Cargando comisiones…</div>
-          ) : visible.length === 0 ? (
-            <div className="flex flex-col items-center justify-center text-center py-16 px-6">
-              <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center mb-3">
-                <CurrencyEur size={22} weight="duotone" className="text-muted-foreground" />
-              </div>
-              <h4 className="font-semibold text-foreground mb-1">
-                {estadoFilter ? `Sin comisiones ${ESTADO_LABEL[estadoFilter].toLowerCase()}` : 'Sin comisiones en el periodo'}
-              </h4>
-              <p className="text-xs text-muted-foreground max-w-xs">
-                Las comisiones se calculan automáticamente al cerrar una venta, según las reglas activas.
-              </p>
-            </div>
-          ) : (
-            <>
-              <div className="hidden md:grid grid-cols-[1.4fr_1.2fr_0.8fr_0.5fr_0.7fr_0.7fr_0.4fr] gap-3 px-5 py-2.5 border-b border-border bg-muted/40 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                <div>Gestor</div>
-                <div>Producto</div>
-                <div>Importe base</div>
-                <div>%</div>
-                <div className="text-right">Comisión</div>
-                <div className="text-right">Estado</div>
-                <div className="text-right"></div>
-              </div>
-              <div className="divide-y divide-border">
-                {visible.map((r) => (
-                  <div key={r.id} className="px-4 md:px-5 py-3 md:grid md:grid-cols-[1.4fr_1.2fr_0.8fr_0.5fr_0.7fr_0.7fr_0.4fr] md:gap-3 md:items-center hover:bg-muted/40 transition-colors">
-                    <div className="min-w-0">
-                      <div className="font-medium truncate">{r.user_nombre}</div>
-                      <div className="text-[11px] text-muted-foreground truncate">{r.lead_nombre}</div>
-                    </div>
-                    <div className="text-xs text-muted-foreground truncate mt-1 md:mt-0">{r.product_nombre || r.producto_contratado}</div>
-                    <div className="text-xs text-muted-foreground tabular-nums">{fmt(r.importe_base)}</div>
-                    <div className="text-xs tabular-nums">{pctFmt(r.pct)}</div>
-                    <div className="text-right font-semibold tabular-nums">{fmt(r.importe_comision)}</div>
-                    <div className="text-right">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${ESTADO_BADGE[r.estado]}`}>
-                        {ESTADO_LABEL[r.estado]}
-                      </span>
-                    </div>
-                    <div className="text-right">
-                      {isAdmin && can('commissions.pagar') && r.estado === 'pendiente' ? (
-                        <button
-                          onClick={() => handlePay(r)}
-                          disabled={paying === r.id}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline disabled:opacity-50"
-                        >
-                          {paying === r.id ? 'Pagando…' : <>Pagar <ArrowRight size={10} weight="bold" /></>}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="space-y-4">
-          <div data-recorrido="comisiones-reglas" className="rounded-2xl border border-border bg-card p-5">
-            <h3 className="font-semibold tracking-tight mb-3 flex items-center gap-2">
-              <Users size={16} weight="duotone" className="text-primary" />
-              Reglas por gestor
-            </h3>
-            <p className="text-xs text-muted-foreground mb-4">
-              Define qué % cobra cada gestor por cada producto. Sin regla = 0%.
-            </p>
-            {isAdmin ? (
-              <button
-                onClick={() => navigate('/roles')}
-                className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md bg-muted hover:bg-muted/70 text-sm font-medium transition-colors text-foreground"
+                type="button"
+                onClick={() => setReglasAbiertas(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 whitespace-nowrap"
               >
-                <Plus size={13} weight="bold" />
-                Configurar reglas
+                <Gear size={14} weight="bold" /> Reglas
               </button>
-            ) : (
-              <p className="text-xs text-muted-foreground italic">Sólo administradores pueden definir reglas.</p>
             )}
           </div>
+        )}
+      />
 
-          <div className="rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/5 via-card to-card p-5">
-            <h3 className="font-semibold tracking-tight mb-3">Cómo funciona</h3>
-            <ol className="space-y-2.5 text-xs text-muted-foreground">
-              <li className="flex gap-2.5">
-                <span className="flex-shrink-0 w-5 h-5 rounded-full bg-primary/20 text-primary text-[10px] font-bold flex items-center justify-center">1</span>
-                <span>Se define una <strong className="text-foreground">regla</strong>: gestor X cobra Y% por producto Z (o por todos).</span>
-              </li>
-              <li className="flex gap-2.5">
-                <span className="flex-shrink-0 w-5 h-5 rounded-full bg-primary/20 text-primary text-[10px] font-bold flex items-center justify-center">2</span>
-                <span>Al cerrar una venta, se <strong className="text-foreground">crea la comisión</strong> automáticamente.</span>
-              </li>
-              <li className="flex gap-2.5">
-                <span className="flex-shrink-0 w-5 h-5 rounded-full bg-primary/20 text-primary text-[10px] font-bold flex items-center justify-center">3</span>
-                <span>Al final del mes, el admin <strong className="text-foreground">marca como pagadas</strong> las transferidas.</span>
-              </li>
-            </ol>
+      {/* El periodo: un mes o todo el histórico. */}
+      <div data-recorrido="comisiones-periodo" className="bg-card border border-border rounded-2xl p-3 flex items-center gap-2 flex-wrap">
+        <CalendarBlank size={16} className="text-muted-foreground flex-shrink-0" />
+        {(['mes', 'todo'] as const).map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => setPeriodo(p)}
+            aria-pressed={periodo === p}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${periodo === p ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'}`}
+          >
+            {p === 'mes' ? 'Un mes' : 'Todo el histórico'}
+          </button>
+        ))}
+        {periodo === 'mes' && (
+          <>
+            <Select<number>
+              value={month}
+              onChange={setMonth}
+              options={Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: new Date(2000, i, 1).toLocaleDateString('es-ES', { month: 'long' }) }))}
+              ariaLabel="Mes"
+              className="w-36"
+            />
+            <input type="number" min="2020" max="2099" value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Año" className={cn(inputClass, 'w-20')} />
+            <button type="button" onClick={() => { const d = new Date(); d.setMonth(d.getMonth() - 1); setMonth(d.getMonth() + 1); setYear(d.getFullYear()); }} className="text-xs text-muted-foreground hover:text-foreground underline">
+              Mes anterior
+            </button>
+            <button type="button" onClick={() => { const d = new Date(); setMonth(d.getMonth() + 1); setYear(d.getFullYear()); }} className="text-xs text-muted-foreground hover:text-foreground underline">
+              Mes actual
+            </button>
+          </>
+        )}
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          {filas.length === 1 ? '1 comisión' : `${filas.length} comisiones`} en {nombrePeriodo}
+        </span>
+      </div>
+
+      <section data-recorrido="comisiones-tarjetas" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Tarjeta label="Total a pagar" value={fmt(stats?.pendiente || 0)} hint="Pendiente en el periodo" tono="pendiente" />
+        <Tarjeta label="Pagado en el periodo" value={fmt(stats?.pagado || 0)} hint={pagadas === 1 ? '1 comisión' : `${pagadas} comisiones`} tono="pagado" />
+        <Tarjeta label="Comisiones" value={String(cantidad)} hint="En el periodo" />
+        <Tarjeta label="Importe medio" value={fmt(cantidad > 0 ? Number(stats?.total || 0) / cantidad : 0)} hint="Por comisión" />
+      </section>
+
+      <div className="rounded-2xl border border-border bg-card overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 border-b border-border">
+          <div>
+            <h3 className="font-semibold tracking-tight">Comisiones del periodo</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">De la venta más reciente a la más antigua.</p>
+          </div>
+          <div data-recorrido="comisiones-estado" className="flex items-center gap-1.5 text-xs flex-wrap">
+            {PESTANAS.map(({ v, label, icon: Icono }) => (
+              <button
+                key={v || 'todas'}
+                type="button"
+                onClick={() => setEstado(v)}
+                aria-pressed={estado === v}
+                className={`px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 font-semibold transition-colors ${estado === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+              >
+                {Icono && <Icono size={12} />} {label}
+              </button>
+            ))}
+            {isAdmin && users.length > 0 && (
+              <Select<string>
+                value={gestor}
+                onChange={setGestor}
+                options={[{ value: '', label: 'Todos los gestores' }, ...users.map((u) => ({ value: String(u.id), label: u.nombre }))]}
+                ariaLabel="Filtrar por gestor"
+                className="w-48 sm:ml-2"
+              />
+            )}
           </div>
         </div>
+
+        {puedePagar && selected.size > 0 && (
+          <div className="px-4 py-2 border-b border-border bg-primary/5 flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-primary">
+              {selected.size === 1 ? '1 seleccionada para pagar' : `${selected.size} seleccionadas para pagar`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setSelected(new Set())} className="text-xs text-muted-foreground hover:text-foreground underline">Quitar la selección</button>
+              <button type="button" onClick={() => setPagarVarias(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-success text-success-foreground text-xs font-semibold hover:bg-success/90">
+                <CheckCircle size={12} weight="bold" /> Marcarlas como pagadas
+              </button>
+            </div>
+          </div>
+        )}
+
+        {loading ? (
+          <SkeletonTable rows={5} columns={7} className="border-0" />
+        ) : filas.length === 0 ? (
+          <EmptyState
+            icon={CurrencyEur}
+            title={estado ? `Sin comisiones ${ESTADO_LABEL[estado].toLowerCase()}s` : 'Sin comisiones en el periodo'}
+            description="Las comisiones se calculan solas al cerrar una venta, con las reglas activas. Cambia el periodo o el filtro."
+          />
+        ) : (
+          /* La tabla (PC) y las tarjetas (móvil) juntas: lo que señala el recorrido. */
+          <div data-recorrido="comisiones-lista">
+            <div className="hidden md:block overflow-x-auto">
+              <table className="tabla-cifras w-full text-sm">
+                <thead className="bg-muted/40 text-[11px] text-muted-foreground">
+                  <tr>
+                    {puedePagar && (
+                      <th className="px-3 py-2.5 w-9">
+                        {pagables.length > 0 && (
+                          <input type="checkbox" checked={todasMarcadas} onChange={() => setSelected(todasMarcadas ? new Set() : new Set(pagables.map((r) => r.id)))}
+                            aria-label="Seleccionar todas las pendientes" className="accent-primary cursor-pointer" />
+                        )}
+                      </th>
+                    )}
+                    <th className="text-left px-4 py-2.5 font-bold">Venta</th>
+                    <th className="text-left px-4 py-2.5 font-bold">{isAdmin ? 'Gestor y cliente' : 'Cliente'}</th>
+                    <th className="text-left px-4 py-2.5 font-bold">Producto</th>
+                    <th className="text-right px-4 py-2.5 font-bold">Base</th>
+                    <th className="text-right px-4 py-2.5 font-bold">%</th>
+                    <th className="text-right px-4 py-2.5 font-bold">Comisión</th>
+                    <th className="text-left px-4 py-2.5 font-bold">Estado</th>
+                    {puedePagar && <th className="px-4 py-2.5"><span className="sr-only">Acciones</span></th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filas.map((r) => (
+                    <tr key={r.id} className={`border-b border-border last:border-0 hover:bg-muted/30 ${selected.has(r.id) ? 'bg-primary/5' : ''}`}>
+                      {puedePagar && (
+                        <td className="px-3 py-3">
+                          {sePuedePagar(r) && (
+                            <input type="checkbox" checked={selected.has(r.id)} onChange={() => marcar(r.id)}
+                              aria-label={`Seleccionar comisión ${r.id}`} className="accent-primary cursor-pointer" />
+                          )}
+                        </td>
+                      )}
+                      <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{r.fecha_compra ? formatDate(r.fecha_compra) : '—'}</td>
+                      <td className="px-4 py-3 min-w-0">
+                        <div className="font-semibold">{isAdmin ? r.user_nombre : r.lead_nombre}</div>
+                        {isAdmin && <div className="text-xs text-muted-foreground">{r.lead_nombre}</div>}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-muted-foreground max-w-[220px] truncate" title={r.product_nombre || r.producto_contratado || ''}>
+                        {r.product_nombre || r.producto_contratado || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">{fmt(r.importe_base || 0)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{Number(r.pct || 0)} %</td>
+                      <td className="px-4 py-3 text-right tabular-nums font-bold">{fmt(r.importe_comision || 0)}</td>
+                      <td className="px-4 py-3">
+                        {r.estado && <span className={`whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold ${ESTADO_TONO[r.estado]}`}>{ESTADO_LABEL[r.estado]}</span>}
+                        {r.fecha_pago && <p className="text-[10px] text-muted-foreground mt-0.5 whitespace-nowrap">{formatDate(r.fecha_pago)}</p>}
+                      </td>
+                      {puedePagar && (
+                        <td className="px-4 py-3 text-right">
+                          {sePuedePagar(r) && (
+                            <button type="button" onClick={() => setPagarUna(r)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline whitespace-nowrap">
+                              Pagar <ArrowRight size={10} weight="bold" />
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="md:hidden divide-y divide-border">
+              {filas.map((r) => (
+                <div key={r.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{r.lead_nombre}</div>
+                      <div className="text-xs text-muted-foreground truncate">{r.product_nombre || r.producto_contratado || '—'}</div>
+                    </div>
+                    {r.estado && <span className={`whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0 ${ESTADO_TONO[r.estado]}`}>{ESTADO_LABEL[r.estado]}</span>}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-sm">
+                    <div><div className="text-xs text-muted-foreground">Base</div><div className="tabular-nums">{fmt(r.importe_base || 0)}</div></div>
+                    <div><div className="text-xs text-muted-foreground">%</div><div className="tabular-nums">{Number(r.pct || 0)} %</div></div>
+                    <div><div className="text-xs text-muted-foreground">Comisión</div><div className="tabular-nums font-semibold">{fmt(r.importe_comision || 0)}</div></div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="text-muted-foreground">
+                      {r.fecha_compra ? `Venta del ${formatDate(r.fecha_compra)}` : ''}
+                      {isAdmin && r.user_nombre && <span> · <span className="font-medium text-foreground">{r.user_nombre}</span></span>}
+                    </div>
+                    {puedePagar && sePuedePagar(r) && (
+                      <button type="button" onClick={() => setPagarUna(r)} className="text-[11px] font-semibold text-primary hover:underline flex-shrink-0">Pagar</button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div data-recorrido="comisiones-reglas" className="rounded-2xl border border-border bg-card p-5">
+          <h3 className="font-semibold tracking-tight mb-2 flex items-center gap-2">
+            <Users size={16} weight="duotone" className="text-primary" /> Reglas por gestor
+          </h3>
+          <p className="text-xs text-muted-foreground mb-4">El porcentaje que cobra cada gestor, por producto o por todos. Sin regla, nada.</p>
+          {isAdmin && can('commissions.reglas') ? (
+            <button type="button" onClick={() => setReglasAbiertas(true)} className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md bg-muted hover:bg-muted/70 text-sm font-medium">
+              <Gear size={13} weight="bold" /> Configurar reglas
+            </button>
+          ) : (
+            <p className="text-xs text-muted-foreground italic">Las reglas las pone quien tiene el permiso de reglas de comisión.</p>
+          )}
+        </div>
+        <div className="rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/5 via-card to-card p-5">
+          <h3 className="font-semibold tracking-tight mb-3">Cómo funciona</h3>
+          <ol className="space-y-2.5 text-xs text-muted-foreground">
+            {[
+              <>Se pone una <strong className="text-foreground">regla</strong>: el gestor cobra un % por un producto (o por todos).</>,
+              <>Al cerrar una venta, se <strong className="text-foreground">crea la comisión</strong> sola.</>,
+              <>A fin de mes, quien paga <strong className="text-foreground">marca como pagadas</strong> las que ha transferido.</>,
+            ].map((texto, i) => (
+              <li key={i} className="flex gap-2.5">
+                <span className="flex-shrink-0 w-5 h-5 rounded-full bg-primary/15 text-primary text-[10px] font-bold flex items-center justify-center">{i + 1}</span>
+                <span>{texto}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
       </section>
+
+      <Suspense fallback={null}>
+        {reglasAbiertas && <RulesDialog onClose={() => setReglasAbiertas(false)} onSaved={load} />}
+      </Suspense>
+      <ConfirmDialog
+        open={pagarUna !== null}
+        title="¿Marcarla como pagada?"
+        message={pagarUna ? `La comisión de ${pagarUna.user_nombre || 'el gestor'} (${fmt(pagarUna.importe_comision || 0)}) queda pagada con la fecha de hoy.` : ''}
+        tone="default"
+        confirmLabel="Marcar pagada"
+        onConfirm={() => { const r = pagarUna; setPagarUna(null); if (r) pagar([r.id]); }}
+        onCancel={() => setPagarUna(null)}
+      />
+      <ConfirmDialog
+        open={pagarVarias}
+        title={selected.size === 1 ? '¿Marcar 1 comisión como pagada?' : `¿Marcar ${selected.size} comisiones como pagadas?`}
+        message="Todas quedan pagadas con la fecha de hoy. No se puede deshacer."
+        tone="default"
+        confirmLabel="Sí, marcarlas pagadas"
+        onConfirm={() => { setPagarVarias(false); pagar([...selected]); }}
+        onCancel={() => setPagarVarias(false)}
+      />
+      <Suspense fallback={null}>
+        <ExportDialog
+          open={exportar}
+          onClose={() => setExportar(false)}
+          context="commissions"
+          title="Exportar comisiones"
+          filename={`comisiones-${nombrePeriodo.replace(/\s+/g, '_').toLowerCase()}`}
+          columns={getCommissionExportColumns()}
+          rows={filas}
+        />
+      </Suspense>
     </div>
   );
 }

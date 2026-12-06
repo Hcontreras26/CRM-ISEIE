@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import client from '@/shared/api/client';
 import { useProjectContext } from '@/contexts/ProjectContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -8,7 +8,7 @@ import KpiCard from '@/shared/components/ui/KpiCard';
 import { toast } from '@/shared/hooks/useToast';
 import {
   CreditCard, ArrowsClockwise, CheckCircle, XCircle, WarningCircle, ArrowSquareOut,
-  Link as LinkIcon, MagnifyingGlass, ArrowCounterClockwise,
+  Link as LinkIcon, MagnifyingGlass, ArrowCounterClockwise, CaretDown,
 } from '@phosphor-icons/react';
 import usePermission from '@/shared/hooks/usePermission';
 
@@ -67,6 +67,24 @@ export default function StripePaymentsPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  // «Importar ▾» (#1390): las importaciones largas, en un menú. Sueltas, los
+  // botones de la cabecera caían en dos filas a 1280 px. Se cierra al pulsar
+  // fuera o con Escape.
+  const [menuImportar, setMenuImportar] = useState(false);
+  const menuImportarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuImportar) return undefined;
+    const fuera = (e: MouseEvent) => {
+      if (!menuImportarRef.current?.contains(e.target as Node)) setMenuImportar(false);
+    };
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuImportar(false); };
+    document.addEventListener('mousedown', fuera);
+    document.addEventListener('keydown', tecla);
+    return () => {
+      document.removeEventListener('mousedown', fuera);
+      document.removeEventListener('keydown', tecla);
+    };
+  }, [menuImportar]);
   const [filters, setFilters] = useState({ status: '', linked: '', search: '', from: '', to: '' });
   const [linkDialog, setLinkDialog] = useState<Payment | null>(null);
   const [disputeDialog, setDisputeDialog] = useState<Payment | null>(null);
@@ -122,18 +140,33 @@ export default function StripePaymentsPage() {
         title="Pagos Stripe"
         subtitle={`Histórico de pagos sincronizados desde Stripe — ${activeProject?.nombre || ''}`}
         actions={(
-          <div className="flex flex-wrap gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {/* El recorrido de la pantalla (18/11). */}
             <VerRecorrido id="pagos-stripe" listo={!loading} />
             <button onClick={() => syncNow(false)} disabled={syncing} data-recorrido="stripe-sincronizar"
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-border bg-card text-sm font-semibold hover:bg-muted disabled:opacity-50">
               <ArrowsClockwise size={14} weight="bold" className={syncing ? 'animate-spin' : ''} /> {syncing ? 'Sincronizando…' : 'Sincronizar'}
             </button>
-            <button onClick={() => syncNow(true)} disabled={syncing}
-              title="Trae TODO el histórico desde Stripe (puede tardar varios minutos)"
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50">
-              <ArrowCounterClockwise size={14} weight="bold" /> Importar histórico completo
-            </button>
+            <div ref={menuImportarRef} className="relative">
+              <button type="button" onClick={() => setMenuImportar((v) => !v)} disabled={syncing}
+                aria-haspopup="menu" aria-expanded={menuImportar}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50">
+                <ArrowCounterClockwise size={14} weight="bold" /> Importar
+                <CaretDown size={12} weight="bold" className={menuImportar ? 'rotate-180 transition-transform' : 'transition-transform'} />
+              </button>
+              {menuImportar && (
+                <div role="menu" aria-label="Importar de Stripe" className="absolute right-0 z-20 mt-1 w-80 overflow-hidden rounded-md border border-border bg-card shadow-lg">
+                  <button type="button" role="menuitem" onClick={() => { setMenuImportar(false); syncNow(true); }}
+                    className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-muted disabled:opacity-50 disabled:hover:bg-transparent">
+                    <ArrowCounterClockwise size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
+                    <span>
+                      <span className="block text-sm font-semibold">Importar histórico completo</span>
+                      <span className="block text-[11px] text-muted-foreground">Trae TODO el histórico desde Stripe. Puede tardar varios minutos.</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       />
@@ -175,9 +208,9 @@ export default function StripePaymentsPage() {
         <select value={filters.status} onChange={(e) => setFilters(f => ({ ...f, status: e.target.value }))}
           className="h-9 px-2 rounded-md border border-border bg-card text-sm">
           <option value="">Todos los estados</option>
-          <option value="succeeded">Succeeded</option>
-          <option value="failed">Failed</option>
-          <option value="pending">Pending</option>
+          <option value="succeeded">Cobrados</option>
+          <option value="failed">Fallidos</option>
+          <option value="pending">Pendientes</option>
         </select>
         <select value={filters.linked} onChange={(e) => setFilters(f => ({ ...f, linked: e.target.value }))}
           className="h-9 px-2 rounded-md border border-border bg-card text-sm">
@@ -457,15 +490,28 @@ function DisputeDialog({ payment, onClose, onUpdated }: { payment: Payment; onCl
   );
 }
 
+// Los estados de Stripe, en castellano (#1390). Uno que no esté aquí sale tal
+// cual viene, para no esconderlo.
+const ESTADOS_PAGO: Record<string, string> = {
+  succeeded: 'Cobrado',
+  failed: 'Fallido',
+  pending: 'Pendiente',
+  canceled: 'Cancelado',
+};
+
 function StatusBadge({ status, disputed, refunded }: { status: string; disputed: boolean; refunded: boolean }) {
-  if (disputed) return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">DISPUTA</span>;
-  if (refunded) return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">REEMBOLSO</span>;
+  if (disputed) return <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-warning-soft text-warning-soft-foreground">Disputa</span>;
+  if (refunded) return <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary">Reembolso</span>;
   const map: Record<string, string> = {
-    succeeded: 'bg-emerald-100 text-emerald-800',
-    failed: 'bg-red-100 text-red-800',
-    pending: 'bg-blue-100 text-blue-800',
+    succeeded: 'bg-success-soft text-success-soft-foreground',
+    failed: 'bg-destructive-soft text-destructive-soft-foreground',
+    pending: 'bg-info-soft text-info-soft-foreground',
   };
-  return <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${map[status] || 'bg-muted text-muted-foreground'}`}>{status.toUpperCase()}</span>;
+  return (
+    <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${map[status] || 'bg-muted text-muted-foreground'}`}>
+      {ESTADOS_PAGO[status] || status}
+    </span>
+  );
 }
 
 interface LinkLead { id: number; nombre: string; email: string; status: string }

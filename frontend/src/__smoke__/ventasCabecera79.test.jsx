@@ -6,7 +6,7 @@
 // se cierra al pulsar fuera es del 360: en ISEIE «Nueva venta» es un botón.
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 // La pantalla pide datos al arrancar: se quedan esperando, que para la
@@ -39,15 +39,17 @@ function abrir(ruta) {
 afterEach(cleanup);
 
 describe('la cabecera de Ventas', () => {
-  it('se ve «Análisis» y lleva a Análisis de ventas', () => {
+  it('se ve «Análisis de ventas» y lleva a Análisis de ventas', () => {
     abrir('/accounting/income');
-    fireEvent.click(screen.getByRole('button', { name: 'Análisis' }));
+    // Desde #1390, enlace junto a los filtros (arriba los botones caían en dos filas).
+    const vistas = screen.getByRole('navigation', { name: 'Otras vistas de las ventas' });
+    fireEvent.click(within(vistas).getByRole('link', { name: 'Análisis de ventas' }));
     expect(screen.getByText('pantalla de análisis')).toBeInTheDocument();
   });
 
-  it('se ve «Sin formación» y lleva a esa pantalla (#41)', () => {
+  it('se ve «Ventas sin formación» y lleva a esa pantalla (#41)', () => {
     abrir('/accounting/income');
-    fireEvent.click(screen.getByRole('button', { name: 'Sin formación' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Ventas sin formación' }));
     expect(screen.getByText('ventas sin formación')).toBeInTheDocument();
   });
 });
