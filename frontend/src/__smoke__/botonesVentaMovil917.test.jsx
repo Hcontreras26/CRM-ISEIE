@@ -100,12 +100,14 @@ describe('Ficha del prospecto: la fila de botones de cada venta cabe en el móvi
 });
 
 describe('Finanzas › Facturas: los botones de la cabecera saltan de línea', () => {
-  it('«Nueva factura» y «Configuración» van en una fila con flex-wrap', async () => {
+  // CRM#1391: «Configuración» ya no va en la cabecera sino a la derecha de las
+  // pestañas. La regla es la misma: su fila salta de línea en vez de ensanchar.
+  it('«Configuración» va en la fila de las pestañas, con flex-wrap', async () => {
     render(<MemoryRouter><InvoicesPage /></MemoryRouter>);
     const config = await screen.findByRole('link', { name: /Configuración/ });
-    const fila = config.parentElement;
+    const fila = config.closest('nav').parentElement;
     expect(clases(fila)).toEqual(expect.arrayContaining(['flex', 'flex-wrap']));
-    expect(fila).toContainElement(screen.getByRole('link', { name: /Nueva factura/ }));
+    expect(fila).toContainElement(screen.getByRole('button', { name: /Abonos/ }));
   });
 
   it('las pestañas Facturas/Proformas/Abonos se desplazan solas en vez de ensanchar la página (320 px)', async () => {
